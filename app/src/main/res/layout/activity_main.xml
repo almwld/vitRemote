@@ -86,13 +86,12 @@
             android:text="Control another phone" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnControllerSecondScreen"
+            android:id="@+id/btnBluetoothServer"
             style="?attr/materialButtonOutlinedStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            android:visibility="gone"
-            android:text="Open controller on second screen" />
+            android:text="Enable Bluetooth receiver (target phone)" />
 
         <!-- Permissions -->
         <TextView
