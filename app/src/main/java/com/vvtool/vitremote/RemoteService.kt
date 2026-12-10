@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.media.AudioManager
@@ -41,6 +43,11 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     private val main = Handler(Looper.getMainLooper())
     private val capThread = HandlerThread("vit-cap").apply { start() }
     private val cap = Handler(capThread.looper)
+    private var keepAliveWakeLock: PowerManager.WakeLock? = null
+    private var batteryReceiverRegistered = false
+    private val batteryReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) { updateKeepAliveWakeLock(intent) }
+    }
 
     // Typing state: the node's text can lag behind fast keystrokes, so build on what we last set
     private var typedText: String? = null
@@ -59,6 +66,11 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     override fun onServiceConnected() {
         instance = this
         prefs = Prefs(this)
+        if (!batteryReceiverRegistered) {
+            registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            batteryReceiverRegistered = true
+        }
+        updateKeepAliveWakeLock(null)
         applyConfig()
     }
 
@@ -68,6 +80,12 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
 
     override fun onDestroy() {
         stopServer()
+        if (batteryReceiverRegistered) {
+            try { unregisterReceiver(batteryReceiver) } catch (_: Exception) {}
+            batteryReceiverRegistered = false
+        }
+        keepAliveWakeLock?.let { if (it.isHeld) it.release() }
+        keepAliveWakeLock = null
         capThread.quitSafely()
         main.removeCallbacksAndMessages(null)
         // On rebind the new instance may be assigned before the old one is destroyed
@@ -75,14 +93,37 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         super.onDestroy()
     }
 
+    /**
+     * Keep the CPU awake while this explicitly enabled target service is available.
+     * Release at the 1% unplugged floor to avoid draining the last reserve.
+     */
+    private fun updateKeepAliveWakeLock(sticky: Intent?) {
+        val battery = sticky ?: registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, 100) ?: 100
+        val scale = (battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100).coerceAtLeast(1)
+        val plugged = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        val shouldHold = prefs.enabled && (plugged || level * 100 / scale > 1)
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        if (shouldHold) {
+            val lock = keepAliveWakeLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vitRemote:target-online").also {
+                it.setReferenceCounted(false)
+                keepAliveWakeLock = it
+            }
+            if (!lock.isHeld) lock.acquire()
+        } else {
+            keepAliveWakeLock?.let { if (it.isHeld) it.release() }
+        }
+    }
+
     /** Start/stop/restart the server according to the current settings. */
     fun applyConfig(attempt: Int = 0) {
+        updateKeepAliveWakeLock(null)
         main.removeCallbacksAndMessages(null)
         stopServer()
         if (!prefs.enabled) return
         try {
             val html = assets.open("index.html").use { it.readBytes() }
-            server = WebServer(prefs.port, prefs.pin, html, this).also { it.start() }
+            server = WebServer(prefs.port, html, this).also { it.start() }
             lastError = null
         } catch (e: Exception) {
             server = null
@@ -145,6 +186,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
                     }
                     updateCapture()
                 }
+                'k' -> CaptureService.instance?.requestKeyFrame()
                 'p' -> c.send("{\"t\":\"pong\"}")
             }
         } catch (e: Exception) {
@@ -176,6 +218,13 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
                 "capture" to captureMode(),
                 "video" to (CaptureService.instance != null),
                 "encMs" to (CaptureService.instance?.encMs?.toInt() ?: 0),
+                "vEnc" to (CaptureService.instance?.encodedFrames ?: 0L),
+                "vBytes" to (CaptureService.instance?.encodedBytes ?: 0L),
+                "vCodecErr" to (CaptureService.instance?.codecErrors ?: 0),
+                "vErr" to (CaptureService.instance?.lastCodecError ?: ""),
+                "vSent" to (server?.clients?.sumOf { it.videoSentFrames } ?: 0L),
+                "vDrop" to (server?.clients?.sumOf { it.videoDroppedFrames } ?: 0L),
+                "vQueue" to (server?.clients?.sumOf { it.videoQueueDepth } ?: 0),
                 "touch" to (Build.VERSION.SDK_INT >= 26),
                 "w" to sz.x, "h" to sz.y,
                 "ver" to (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "" })

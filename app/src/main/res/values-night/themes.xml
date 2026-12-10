@@ -1,8 +1,12 @@
 <resources>
     <style name="Theme.VitRemote" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#FFB9C3FF</item>
+        <item name="colorPrimary">@color/seed</item>
+        <item name="colorSecondary">#69D8D1</item>
+        <item name="colorTertiary">#9EACF5</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
     </style>
 </resources>

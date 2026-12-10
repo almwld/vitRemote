@@ -2,7 +2,7 @@
 
 # vitRemote
 
-**View and control your Android phone from any web browser on your local network — with low-latency H.264 video and real-time touch.**
+**View and control another Android phone inside vitRemote — over Wi-Fi/IP or directly over Bluetooth, with low-latency H.264 video and real-time touch.**
 
 No root · No ADB · No desktop app · No cloud · ~1.4 MB APK
 
@@ -38,7 +38,7 @@ No root · No ADB · No desktop app · No cloud · ~1.4 MB APK
 ## Overview
 
 vitRemote turns your phone into a small web server. Open the address shown in the app from a
-browser on the same network, enter the PIN, and you get a live view of the screen you can click,
+browser on the same trusted network, and you get a live view of the screen you can click,
 drag, scroll and type into, plus hardware keys (power, volume, Back / Home / Recents) and detailed
 device information.
 
@@ -56,7 +56,9 @@ the screen stream.
 | 🔘 **Hardware keys** | Power (tap = screen off / wake, hold = power menu), volume ± (hold to repeat), Back / Home / Recents |
 | 📸 **Screenshot** | Full-resolution capture (Android 11+) or the current video frame |
 | 📊 **Device info** | Model, Android version, battery, RAM, storage, volume, IP, uptime, stream statistics |
-| 🔒 **Secure by default** | 6-digit PIN, LAN only, optional HTTPS with a per-device key in the Android Keystore |
+| 🌐 **IP-only LAN access** | No PIN or token; HTTP/WebSocket on port 8080 inside a trusted private network |
+| 🔵 **Bluetooth-only link** | Paired-phone RFCOMM tunnel carries screen video and control without Wi-Fi |
+| 📱 **Dual-screen controller** | Full-screen remote phone view on the main display and a separate lower-screen control deck |
 | 🪶 **Lightweight** | ~0 % CPU while idle, nothing captured when nobody is watching, ~6 KB gzipped web UI |
 
 ## How it works
@@ -65,10 +67,11 @@ the screen stream.
  Phone                                                      Browser
 ┌──────────────────────────────────────────────┐          ┌──────────────────────────┐
 │ MediaProjection → VirtualDisplay              │          │                          │
-│        → MediaCodec H.264 (hardware, surface) │  binary  │ WebCodecs (HTTPS)        │
+│        → MediaCodec H.264 (hardware, surface) │  binary  │ MSE + fMP4 muxer        │
 │        → SPS rewrite (no frame reordering)    │ ───────► │   or MSE + fMP4 muxer    │
-│        → per-viewer queue (drops stale frames)│    WS    │ → <canvas>/<video>       │
+│        → per-viewer queue (drops stale frames)│    WS    │ → <canvas>/<video>      │
 │                                               │          │                          │
+│ Bluetooth RFCOMM ↔ loopback TCP tunnel         │   bytes  │ same HTTP + WebSocket    │
 │ AccessibilityService                          │   text   │ pointer / keyboard events│
 │   dispatchGesture (continued strokes),        │ ◄─────── │ "d:x,y" "m:x,y" "a:home" │
 │   global actions, ACTION_SET_TEXT             │    WS    │                          │
@@ -92,20 +95,29 @@ the screen stream.
 
 ## Usage
 
-1. In the app, check that the status says **Ready**, then note the address and PIN, e.g.
-   `http://192.168.1.17:8080` and `305734`.
-2. Open the address in a browser on the same network and enter the PIN.
-3. The first time, tap **Start now** on the phone to allow screen capture
-   (tick *Don't show again* where available).
-4. For the lowest latency, click **Switch to low-latency mode (HTTPS)** on the web page
-   (port `8081`) and accept the self-signed certificate once.
+1. Install vitRemote on both phones and connect them to the same trusted Wi-Fi/LAN.
+2. On the target phone, enable vitRemote under Android Accessibility settings and turn on **Web server**.
+3. Note the target phone's IPv4 address shown in vitRemote. Its control address is
+   `http://<target-ip>:8080/` (for example, `http://192.168.100.100:8080/`).
+4. On the controller phone, tap **Control another phone**, enter only the target IPv4 address,
+   then tap **Connect**. vitRemote rejects the controller phone's own local IP.
+5. The target user must approve Android screen capture when prompted.
 
-**Over USB** (no Wi-Fi needed):
+### Bluetooth without Wi-Fi
 
-```bash
-adb forward tcp:8080 tcp:8080
-# then open http://localhost:8080 — localhost is a secure context, so WebCodecs is used
-```
+1. Pair the two phones in Android Bluetooth settings first.
+2. On the target phone, keep **Web server** enabled and tap **Enable Bluetooth receiver (target phone)**.
+3. On the controller phone, tap **Connect using Bluetooth (no Wi-Fi)** and select the paired target.
+4. The app carries HTTP/WebSocket, H.264 frames, and control commands over an RFCOMM tunnel.
+   Bluetooth throughput is lower than Wi-Fi; Auto mode uses a reduced 360p / 600 kbps / 20 fps profile.
+
+If the controller phone exposes a secondary display, vitRemote opens the remote phone view full-screen
+on the main display and a compact Back/Home/Recents/Power/Volume deck on the secondary display.
+On a single display, the video and controls remain together; use the expand icon to fill the display.
+
+The server uses port **8080 only**. Configure a DHCP reservation on the Wi-Fi router if the
+target needs to keep the same IP address; the app cannot guarantee a fixed IP across networks.
+The controller and target must have different IP addresses.
 
 ### Controls
 
@@ -127,7 +139,8 @@ adb forward tcp:8080 tcp:8080
 | Screen capture (MediaProjection) | Video stream of the screen | ✅ (asked on first view) |
 | Screen lock (device admin) | Turn the screen off from the web on **Android < 9** only | Optional |
 | Unrestricted battery | Keep the service alive in the background | Recommended |
-| Notifications | Foreground-service notification while streaming | Optional |
+| Notifications | Foreground-service notification while streaming or using Bluetooth transport | Optional |
+| Bluetooth Connect | Connect to an already-paired phone through RFCOMM without Wi-Fi | Required for Bluetooth mode |
 | Internet / Wi-Fi state | Local web server and showing the LAN address | ✅ |
 
 vitRemote collects no data and never connects to the internet. The web page loads only the
@@ -175,7 +188,10 @@ The APK is written to `app/build/outputs/apk/release/app-release.apk`.
 ```
 app/src/main/
 ├── java/com/vvtool/vitremote/
-│   ├── MainActivity.kt        # Minimal Material 3 UI: status, address/PIN, permissions, device info
+│   ├── MainActivity.kt        # Status, target IP, permissions, Bluetooth receiver, device info
+│   ├── ControllerActivity.kt  # In-app IP/Bluetooth controller and full-screen viewer
+│   ├── ControlsActivity.kt    # Compact secondary-display control deck
+│   ├── BluetoothTunnelService.kt # RFCOMM tunnel for HTTP/WebSocket video and input
 │   ├── RemoteService.kt       # AccessibilityService: command handling, real-time gestures, JPEG fallback
 │   ├── CaptureService.kt      # MediaProjection → hardware H.264 encoder (foreground service)
 │   ├── ProjectionActivity.kt  # Transparent activity that requests screen-capture consent
@@ -184,14 +200,14 @@ app/src/main/
 │   ├── Tls.kt                 # Self-signed TLS identity in the Android Keystore
 │   ├── DeviceInfo.kt          # Device information + tiny JSON encoder
 │   ├── AdminReceiver.kt       # Device admin (screen lock on Android < 9)
-│   └── Prefs.kt               # Port, PIN, LAN addresses
+│   └── Prefs.kt               # Fixed port 8080 and LAN addresses
 ├── assets/index.html          # Single-file web client (player, fMP4 muxer, controls)
 └── res/                       # Layouts, themes, accessibility & device-admin configs
 ```
 
 ## WebSocket protocol
 
-Endpoint: `ws://<phone>:<port>/ws?k=<PIN>` (or `wss://<phone>:<port+1>/ws?k=<PIN>`).
+Endpoint: `ws://<target-ip>:8080/ws`.
 
 **Client → phone** (text):
 
@@ -217,15 +233,15 @@ Binary messages start with a type byte:
 | `1` | JPEG live frame (fallback without screen-capture permission) |
 | `2` | JPEG full-resolution screenshot |
 
-## Security
+## Network exposure and security
 
-- Access requires the 6-digit PIN (regenerate it anytime in the app).
-- The server listens on the local network only, and only while the Accessibility Service is on
-  and **Web server** is enabled.
-- Plain `http` traffic is **not encrypted**. Use the HTTPS port or USB (`adb forward`) on networks you don't fully trust.
-- The HTTPS certificate is self-signed. Its private key is generated on the device and never
-  leaves the Android Keystore.
-- Never expose the port to the internet (no port forwarding on your router).
+- The requested IP-only mode has **no PIN, password, token, or other authentication**.
+- Bluetooth mode uses Android secure RFCOMM connections to already-bonded devices; protect the Bluetooth pairing relationship and remove untrusted bonds.
+- Control traffic uses plain HTTP/WebSocket on port 8080 and is not encrypted.
+- Use only on a trusted private LAN or a private VPN. Anyone who can reach the target's port
+  can view/control it within the permissions granted to vitRemote.
+- Never expose port 8080 to the public internet or configure public router port forwarding.
+- Use a DHCP reservation on the router when a stable target IP is needed.
 
 ## Troubleshooting
 
@@ -233,7 +249,7 @@ Binary messages start with a type byte:
 |---|---|
 | Status shows **Inactive** | Enable vitRemote in *Settings › Accessibility* (on some phones: *Installed apps*). |
 | Black screen in the browser | Tap **Start now** on the phone, or toggle **Screen capture** in the app. |
-| "Port busy" | Change the port in the app (1024–65535). |
+| "Port busy" | Close the other service using port 8080. |
 | Page doesn't load | Phone and computer must be on the same network. Some routers isolate Wi-Fi clients ("AP isolation"). |
 | Service stops after a while | Allow **Unrestricted battery** and lock the app in Recents (MIUI, One UI, ColorOS…). |
 | Typing does nothing | Tap a text field on the phone first so it has focus. |

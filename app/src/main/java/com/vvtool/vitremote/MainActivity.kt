@@ -1,6 +1,9 @@
 package com.vvtool.vitremote
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.content.pm.PackageManager
 import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
 import android.content.ClipData
@@ -22,8 +25,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -32,7 +33,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.color.DynamicColors
 import com.google.android.material.materialswitch.MaterialSwitch
 
 class MainActivity : AppCompatActivity() {
@@ -51,7 +51,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
@@ -63,6 +62,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         info = findViewById(R.id.info)
+        findViewById<MaterialButton>(R.id.btnController).setOnClickListener { startActivity(Intent(this, ControllerActivity::class.java)) }
+        findViewById<MaterialButton>(R.id.btnBluetoothServer).setOnClickListener { toggleBluetoothServer() }
+
         btnA11y = findViewById(R.id.btnA11y)
         btnA11y.setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
 
@@ -72,6 +74,7 @@ class MainActivity : AppCompatActivity() {
         // Android 9+ locks through accessibility; older versions need device admin
         btnAdmin = findViewById(R.id.btnAdmin)
         findViewById<View>(R.id.rowAdmin).visibility = if (Build.VERSION.SDK_INT >= 28) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.rowAdminDivider).visibility = if (Build.VERSION.SDK_INT >= 28) View.GONE else View.VISIBLE
         btnAdmin.setOnClickListener {
             startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                 .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
@@ -88,7 +91,7 @@ class MainActivity : AppCompatActivity() {
             isChecked = prefs.enabled
             setOnCheckedChangeListener { _, on -> prefs.enabled = on; restart() }
         }
-        findViewById<MaterialButton>(R.id.btnPin).setOnClickListener { prefs.newPin(); restart() }
+        
 
         findViewById<TextView>(R.id.url).setOnClickListener {
             (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager)
@@ -96,24 +99,49 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
         }
 
-        val port = findViewById<EditText>(R.id.port)
-        port.setText(prefs.port.toString())
-        port.setOnEditorActionListener { v, id, _ ->
-            if (id == EditorInfo.IME_ACTION_DONE) { savePort(v as EditText); v.clearFocus() }
-            false
-        }
-        port.setOnFocusChangeListener { v, has -> if (!has) savePort(v as EditText) }
+
     }
 
     override fun onResume() { super.onResume(); ui.post(tick) }
     override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
 
-    private fun savePort(et: EditText) {
-        val p = et.text.toString().toIntOrNull()
-        if (p == null || p !in 1024..65535) {
-            et.setText(prefs.port.toString())
-            Toast.makeText(this, "Port: 1024–65535", Toast.LENGTH_SHORT).show()
-        } else if (p != prefs.port) { prefs.port = p; restart() }
+    override fun onDestroy() {
+        super.onDestroy()
+    }
+
+    private fun toggleBluetoothServer() {
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 4103)
+            return
+        }
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        if (adapter == null) {
+            Toast.makeText(this, "Bluetooth is unavailable on this phone", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!adapter.isEnabled) {
+            startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 4104)
+            return
+        }
+        if (BluetoothTunnelService.runningMode == "server") {
+            stopService(Intent(this, BluetoothTunnelService::class.java))
+            Toast.makeText(this, "Bluetooth receiver stopped", Toast.LENGTH_SHORT).show()
+        } else {
+            BluetoothTunnelService.startServer(this)
+            Toast.makeText(this, "Bluetooth receiver starting", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Legacy Bluetooth enable result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 4104 && resultCode == RESULT_OK) BluetoothTunnelService.startServer(this)
+    }
+
+    @Deprecated("Legacy runtime permission callback")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 4103 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) BluetoothTunnelService.startServer(this)
     }
 
     private fun restart() {
@@ -121,7 +149,7 @@ class MainActivity : AppCompatActivity() {
         refresh()
     }
 
-    private fun urls() = Prefs.localIps().map { "http://$it:${prefs.port}" }
+    private fun urls() = Prefs.localIps().map { "http://$it:8080/" }
 
     private fun a11yEnabled(): Boolean {
         val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
@@ -158,7 +186,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<TextView>(R.id.url).text = urls().firstOrNull() ?: "No network"
-        findViewById<TextView>(R.id.pin).text = prefs.pin
+        findViewById<MaterialButton>(R.id.btnBluetoothServer).text =
+            if (BluetoothTunnelService.runningMode == "server") "Stop Bluetooth receiver" else "Enable Bluetooth receiver (target phone)"
+        
 
         btnA11y.text = if (a11y) "On" else "Enable"
         btnA11y.isEnabled = !a11y

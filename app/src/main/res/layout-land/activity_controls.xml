@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:background="#0B1220">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:padding="5dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="0.9"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="vitRemote"
+                android:textColor="#69D8D1"
+                android:textStyle="bold"
+                android:gravity="center"
+                android:textSize="11sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/ctrlExpand"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:text="FULL"
+                android:textSize="10sp"
+                app:cornerRadius="12dp"
+                app:icon="@drawable/ic_fullscreen_pro"
+                app:iconGravity="top"
+                app:iconSize="16dp" 
+                app:backgroundTint="?attr/colorSecondaryContainer"
+                android:textColor="?attr/colorOnSecondaryContainer"
+            />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="3.1"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/ctrlBack"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:minWidth="0dp"
+                    android:text="BACK"
+                    android:textSize="9sp"
+                    app:cornerRadius="12dp"
+                    app:icon="@drawable/ic_arrow_back_pro"
+                    app:iconGravity="top"
+                    app:iconSize="15dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/ctrlHome"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:layout_marginHorizontal="4dp"
+                    android:minWidth="0dp"
+                    android:text="HOME"
+                    android:textSize="9sp"
+                    app:cornerRadius="12dp"
+                    app:icon="@drawable/ic_home_pro"
+                    app:iconGravity="top"
+                    app:iconSize="15dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/ctrlRecents"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:minWidth="0dp"
+                    android:text="APPS"
+                    android:textSize="9sp"
+                    app:cornerRadius="12dp"
+                    app:icon="@drawable/ic_apps_pro"
+                    app:iconGravity="top"
+                    app:iconSize="15dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/ctrlVolDown"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:minWidth="0dp"
+                    android:text="VOL −"
+                    android:textSize="9sp"
+                    app:cornerRadius="12dp"
+                    app:icon="@drawable/ic_volume_down_pro"
+                    app:iconGravity="textStart"
+                    app:iconSize="14dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/ctrlPower"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:layout_marginHorizontal="4dp"
+                    android:minWidth="0dp"
+                    android:text="POWER"
+                    android:textSize="9sp"
+                    app:cornerRadius="12dp"
+                    app:icon="@drawable/ic_power_pro"
+                    app:iconGravity="textStart"
+                    app:iconSize="14dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/ctrlVolUp"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:minWidth="0dp"
+                    android:text="VOL +"
+                    android:textSize="9sp"
+                    app:cornerRadius="12dp"
+                    app:icon="@drawable/ic_volume_up_pro"
+                    app:iconGravity="textStart"
+                    app:iconSize="14dp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

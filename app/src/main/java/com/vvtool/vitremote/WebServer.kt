@@ -9,7 +9,9 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
+import java.util.concurrent.Semaphore
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPOutputStream
 
 /**
@@ -18,7 +20,6 @@ import java.util.zip.GZIPOutputStream
  */
 class WebServer(
     private val port: Int,
-    private val pin: String,
     indexHtml: ByteArray,
     private val listener: Listener,
 ) {
@@ -34,35 +35,71 @@ class WebServer(
     }.toByteArray()
 
     val clients = CopyOnWriteArrayList<Client>()
-    private val servers = ArrayList<ServerSocket>()
+    private val servers = CopyOnWriteArrayList<ServerSocket>()
+    private val activeSockets = CopyOnWriteArrayList<Socket>()
+    private val started = AtomicBoolean(false)
 
-    /** http on [port]; https on port+1 (secure context => WebCodecs, lowest latency). */
+    // Bound connection-handler threads and unauthenticated socket pressure.
+    private val connectionSlots = Semaphore(16)
+
+    /** HTTP server on the fixed local-network port. */
+    @Synchronized
     fun start() {
-        val ss = ServerSocket()
-        ss.reuseAddress = true
-        ss.bind(InetSocketAddress(port), 16)
-        servers.add(ss); acceptLoop(ss)
+        if (!started.compareAndSet(false, true)) return
         try {
-            Tls.context?.serverSocketFactory?.createServerSocket()?.let { ts ->
-                ts.reuseAddress = true
-                ts.bind(InetSocketAddress(port + 1), 16)
-                servers.add(ts); acceptLoop(ts)
-            }
-        } catch (_: Exception) {}
+            val ss = ServerSocket()
+            ss.reuseAddress = true
+            ss.bind(InetSocketAddress(port), 16)
+            servers.add(ss)
+            acceptLoop(ss)
+        } catch (e: Exception) {
+            stop()
+            throw e
+        }
     }
 
     private fun acceptLoop(ss: ServerSocket) {
         Thread({
-            while (!ss.isClosed) {
+            while (started.get() && !ss.isClosed) {
                 val s = try { ss.accept() } catch (_: Exception) { break }
-                Thread({ handle(s) }, "vit-conn").apply { isDaemon = true }.start()
+                if (!connectionSlots.tryAcquire()) {
+                    try { s.close() } catch (_: Exception) {}
+                    continue
+                }
+                activeSockets.add(s)
+                if (!started.get()) {
+                    activeSockets.remove(s)
+                    try { s.close() } catch (_: Exception) {}
+                    connectionSlots.release()
+                    continue
+                }
+                val worker = Thread({
+                    try {
+                        handle(s)
+                    } finally {
+                        activeSockets.remove(s)
+                        connectionSlots.release()
+                    }
+                }, "vit-conn").apply { isDaemon = true }
+                try {
+                    worker.start()
+                } catch (_: Exception) {
+                    activeSockets.remove(s)
+                    try { s.close() } catch (_: Exception) {}
+                    connectionSlots.release()
+                }
             }
         }, "vit-accept").apply { isDaemon = true }.start()
     }
 
+    @Synchronized
     fun stop() {
+        started.set(false)
         servers.forEach { try { it.close() } catch (_: Exception) {} }
         servers.clear()
+        // Close HTTP handshakes as well as established WebSockets immediately.
+        activeSockets.forEach { try { it.close() } catch (_: Exception) {} }
+        activeSockets.clear()
         clients.forEach { it.close() }
         clients.clear()
     }
@@ -70,6 +107,7 @@ class WebServer(
     private fun handle(s: Socket) {
         try {
             s.tcpNoDelay = true
+            s.keepAlive = true
             s.soTimeout = 15000
             val inp = s.getInputStream().buffered(8192)
             val out = s.getOutputStream()
@@ -83,15 +121,9 @@ class WebServer(
             }
             val target = reqLine.split(' ').getOrElse(1) { "/" }
             val path = target.substringBefore('?')
-            val query = target.substringAfter('?', "")
             val key = headers["sec-websocket-key"]
 
             if (path == "/ws" && key != null) {
-                val k = query.split('&').firstOrNull { it.startsWith("k=") }?.substring(2)
-                if (k != pin) {
-                    respond(out, "401 Unauthorized", "text/plain", "Wrong PIN".toByteArray())
-                    return s.close()
-                }
                 val accept = Base64.encodeToString(
                     MessageDigest.getInstance("SHA-1")
                         .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()),
@@ -105,9 +137,13 @@ class WebServer(
                 s.soTimeout = 0
                 val c = Client(s, out)
                 clients.add(c)
-                listener.onOpen(c)
-                try { wsLoop(c, inp) } finally {
-                    clients.remove(c); c.close(); listener.onClose(c)
+                try {
+                    listener.onOpen(c)
+                    wsLoop(c, inp)
+                } finally {
+                    clients.remove(c)
+                    c.close()
+                    try { listener.onClose(c) } catch (_: Exception) {}
                 }
             } else if (path == "/" || path == "/index.html") {
                 val gz = headers["accept-encoding"]?.contains("gzip") == true
@@ -150,27 +186,76 @@ class WebServer(
         val mask = ByteArray(4)
         while (true) {
             readFully(inp, hdr, 2)
-            val op = hdr[0].toInt() and 0x0F
-            val masked = hdr[1].toInt() and 0x80 != 0
-            var len = (hdr[1].toInt() and 0x7F).toLong()
-            if (len == 126L) {
-                readFully(inp, hdr, 2)
-                len = ((hdr[0].toInt() and 0xFF) shl 8 or (hdr[1].toInt() and 0xFF)).toLong()
-            } else if (len == 127L) {
-                readFully(inp, hdr, 8)
-                len = 0; for (i in 0 until 8) len = (len shl 8) or (hdr[i].toLong() and 0xFF)
+            val first = hdr[0].toInt() and 0xFF
+            val second = hdr[1].toInt() and 0xFF
+            val fin = first and 0x80 != 0
+            val reserved = first and 0x70
+            val op = first and 0x0F
+            val masked = second and 0x80 != 0
+            if (reserved != 0 || !masked) return protocolClose(c, 1002)
+
+            // This server handles complete messages only; reject fragmented frames.
+            if (!fin || op == 0x0) return protocolClose(c, 1002)
+            if (op !in setOf(0x1, 0x2, 0x8, 0x9, 0xA)) return protocolClose(c, 1002)
+
+            val control = op >= 0x8
+            var len = (second and 0x7F).toLong()
+            when (len) {
+                126L -> {
+                    readFully(inp, hdr, 2)
+                    len = (((hdr[0].toInt() and 0xFF) shl 8) or (hdr[1].toInt() and 0xFF)).toLong()
+                    if (len < 126L) return protocolClose(c, 1002) // non-minimal encoding
+                }
+                127L -> {
+                    readFully(inp, hdr, 8)
+                    if (hdr[0].toInt() and 0x80 != 0) return protocolClose(c, 1002)
+                    len = 0L
+                    for (i in 0 until 8) {
+                        val part = hdr[i].toLong() and 0xFFL
+                        if (len > (Long.MAX_VALUE - part) / 256L) return protocolClose(c, 1002)
+                        len = len * 256L + part
+                    }
+                    if (len < 65536L) return protocolClose(c, 1002)
+                }
             }
-            if (len > 1_000_000) return
-            if (masked) readFully(inp, mask, 4)
+
+            if ((control && (!fin || len > 125L)) || len > 1_000_000L) {
+                return protocolClose(c, if (control) 1002 else 1009)
+            }
+            readFully(inp, mask, 4)
             val data = ByteArray(len.toInt())
             readFully(inp, data, data.size)
-            if (masked) for (i in data.indices) data[i] = (data[i].toInt() xor mask[i and 3].toInt()).toByte()
+            for (i in data.indices) {
+                data[i] = (data[i].toInt() xor (mask[i and 3].toInt() and 0xFF)).toByte()
+            }
+
             when (op) {
-                0x1 -> listener.onText(c, String(data, Charsets.UTF_8))
-                0x8 -> { c.sendFrame(0x8, ByteArray(0)); return }
+                0x1 -> {
+                    val message = try {
+                        Charsets.UTF_8.newDecoder()
+                            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                            .decode(java.nio.ByteBuffer.wrap(data)).toString()
+                    } catch (_: java.nio.charset.CharacterCodingException) {
+                        return protocolClose(c, 1007)
+                    }
+                    listener.onText(c, message)
+                }
+                0x2 -> Unit // Binary client messages are not used by the current control protocol.
+                0x8 -> {
+                    if (data.size == 1) return protocolClose(c, 1002)
+                    c.sendFrame(0x8, data)
+                    return
+                }
                 0x9 -> c.sendFrame(0xA, data)
+                0xA -> Unit
             }
         }
+    }
+
+    private fun protocolClose(c: Client, status: Int) {
+        val payload = byteArrayOf((status shr 8).toByte(), status.toByte())
+        c.sendFrame(0x8, payload)
     }
 
     private fun readFully(inp: InputStream, b: ByteArray, n: Int) {
@@ -193,29 +278,74 @@ class WebServer(
         // viewer never blocks the encoder. When the queue backs up, P-frames are dropped
         // until the next keyframe => latency stays low instead of growing.
         @Volatile var needKey = true
-        private val vq = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
+        @Volatile var videoQueuedFrames = 0L
+            private set
+        @Volatile var videoSentFrames = 0L
+            private set
+        @Volatile var videoDroppedFrames = 0L
+            private set
+        val videoQueueDepth: Int get() = vq.size
+        private val vq = java.util.concurrent.ArrayBlockingQueue<ByteArray>(3)
         private var vThread: Thread? = null
 
         /** Returns false if a keyframe is needed to resync this viewer. */
+        @Synchronized
         fun queueVideo(data: ByteArray, key: Boolean, config: Boolean): Boolean {
-            if (config) { vq.clear(); vq.offer(data); needKey = true; startSender(); return true }
+            if (config) {
+                vq.clear()
+                vq.offer(data)
+                needKey = true
+                startSender()
+                return true
+            }
             if (key) {
-                if (vq.size > 2) vq.clear()
+                if (vq.remainingCapacity() == 0) {
+                    videoDroppedFrames += vq.size.toLong()
+                    vq.clear()
+                }
                 needKey = false
-            } else if (needKey) return false
-            else if (vq.size > 2) { vq.clear(); needKey = true; return false }
-            vq.offer(data)
+            } else if (needKey) {
+                videoDroppedFrames++
+                return false
+            }
+            if (!vq.offer(data)) {
+                // Never let a slow viewer create an unbounded frame backlog.
+                // Drop stale deltas and wait for a fresh keyframe to resync.
+                videoDroppedFrames += vq.size.toLong() + 1L
+                vq.clear()
+                needKey = true
+                return false
+            }
+            videoQueuedFrames++
             startSender()
             return true
         }
 
         @Synchronized private fun startSender() {
-            if (vThread != null) return
-            vThread = Thread({
+            if (vThread != null || socket.isClosed) return
+            val sender = Thread({
                 try {
-                    while (!socket.isClosed) sendFrame(0x2, vq.take())
-                } catch (_: InterruptedException) {}
-            }, "vit-send").apply { isDaemon = true; start() }
+                    while (!socket.isClosed) {
+                        val frame = vq.take()
+                        sendFrame(0x2, frame)
+                        videoSentFrames++
+                    }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                } finally {
+                    synchronized(this) {
+                        if (vThread === Thread.currentThread()) vThread = null
+                        if (!socket.isClosed && vq.isNotEmpty()) startSender()
+                    }
+                }
+            }, "vit-send").apply { isDaemon = true }
+            vThread = sender
+            try {
+                sender.start()
+            } catch (_: Exception) {
+                if (vThread === sender) vThread = null
+                close()
+            }
         }
 
         fun send(text: String) = sendFrame(0x1, text.toByteArray(Charsets.UTF_8))
@@ -238,9 +368,13 @@ class WebServer(
             try { out.write(buf); out.flush() } catch (_: Exception) { close() }
         }
 
+        @Synchronized
         fun close() {
             try { socket.close() } catch (_: Exception) {}
-            vThread?.interrupt()
+            vq.clear()
+            val sender = vThread
+            vThread = null
+            sender?.interrupt()
         }
     }
 }

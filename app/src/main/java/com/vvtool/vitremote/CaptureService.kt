@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -51,12 +53,17 @@ class CaptureService : Service() {
     private val h = Handler(thread.looper)
 
     private var projection: MediaProjection? = null
+    private var displayListenerRegistered = false
     private var display: VirtualDisplay? = null
     private var codec: MediaCodec? = null
     private var surface: Surface? = null
 
     // Requested stream (all accessed on h)
     private var wantW = 0
+    private var batteryReceiverRegistered = false
+    private val batteryReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) { h.post { reconfigure() } }
+    }
     private var kbps = 2000
     private var fps = 30
     private var curKey = ""
@@ -64,6 +71,14 @@ class CaptureService : Service() {
         private set
     /** Average capture->encoded latency (ms) of recent frames. */
     @Volatile var encMs = 0f
+        private set
+    @Volatile var encodedFrames = 0L
+        private set
+    @Volatile var encodedBytes = 0L
+        private set
+    @Volatile var codecErrors = 0
+        private set
+    @Volatile var lastCodecError: String? = null
         private set
 
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -76,19 +91,31 @@ class CaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundCompat()
+        // A duplicate start must not replace an active projection. A malformed or
+        // incomplete start, however, must not leave an empty foreground service behind.
+        if (projection != null) return START_NOT_STICKY
+
         val code = intent?.getIntExtra("code", 0) ?: 0
         @Suppress("DEPRECATION")
         val data = intent?.getParcelableExtra<Intent>("data")
-        if (data == null || projection != null) return START_NOT_STICKY
+        if (data == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val p = try { mpm.getMediaProjection(code, data) } catch (_: Exception) { null }
-        if (p == null) { stopSelf(); return START_NOT_STICKY }
+        if (p == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         p.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() { h.post { release() }; stopSelf() }
         }, h)
         projection = p
         instance = this
+        if (!batteryReceiverRegistered) { registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED)); batteryReceiverRegistered = true }
         (getSystemService(DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, h)
+        displayListenerRegistered = true
         RemoteService.instance?.onCaptureChanged()
         return START_NOT_STICKY
     }
@@ -112,7 +139,11 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         instance = null
-        (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener)
+        if (batteryReceiverRegistered) { try { unregisterReceiver(batteryReceiver) } catch (_: Exception) {}; batteryReceiverRegistered = false }
+        if (displayListenerRegistered) {
+            (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener)
+            displayListenerRegistered = false
+        }
         h.post { release(); projection?.stop(); projection = null }
         thread.quitSafely()
         RemoteService.instance?.onCaptureChanged()
@@ -140,7 +171,7 @@ class CaptureService : Service() {
 
     private fun reconfigure() {
         val p = projection ?: return
-        if (wantW <= 0) { release(); return }
+        if (wantW <= 0 || atCriticalBattery()) { release(); return }
         val sz = DeviceInfo.screenSize(this)
         // Encoders want multiples of 16
         val tw = (minOf(wantW, sz.x) / 16 * 16).coerceAtLeast(160)
@@ -159,7 +190,9 @@ class CaptureService : Service() {
         }
         release()
         val c = try { createEncoder(tw, th) } catch (e: Exception) {
-            RemoteService.instance?.notifyAll("err", "Video encoder error: ${e.message}")
+            codecErrors++
+            lastCodecError = e.message ?: e.toString()
+            RemoteService.instance?.notifyAll("err", "Video encoder error: ${lastCodecError}")
             return
         }
         codec = c
@@ -171,6 +204,14 @@ class CaptureService : Service() {
             "vitRemote", tw, th, resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, s, null, h
         )
+    }
+
+    private fun atCriticalBattery(): Boolean {
+        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
+        val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 100)
+        val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        val plugged = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        return !plugged && level * 100 / scale <= 1
     }
 
     private fun createEncoder(w: Int, hh: Int): MediaCodec {
@@ -208,6 +249,8 @@ class CaptureService : Service() {
                             if (config == null) setConfig(w, hh, bytes(buf))
                         } else {
                             val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+                            encodedFrames++
+                            encodedBytes += info.size.toLong()
                             val lat = (System.nanoTime() / 1000 - info.presentationTimeUs) / 1000f
                             if (lat in 0f..2000f) encMs = encMs * 0.9f + lat * 0.1f
                             val msg = ByteArray(2 + info.size)
@@ -221,7 +264,15 @@ class CaptureService : Service() {
             }
 
             override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
-                h.post { if (codec === this@CaptureService.codec) { release(); reconfigure() } }
+                h.post {
+                    if (codec === this@CaptureService.codec) {
+                        codecErrors++
+                        lastCodecError = e.diagnosticInfo ?: e.message ?: "Unknown MediaCodec error"
+                        RemoteService.instance?.notifyAll("err", "H.264 encoder: $lastCodecError")
+                        release()
+                        reconfigure()
+                    }
+                }
             }
         }, h)
         try {
@@ -240,11 +291,13 @@ class CaptureService : Service() {
 
     private fun setConfig(w: Int, hh: Int, raw: ByteArray) {
         val csd = SpsFix.annexB(raw)
-        val msg = ByteArray(5 + csd.size)
+        val streamFps = fps.coerceIn(5, 60)
+        val msg = ByteArray(7 + csd.size)
         msg[0] = MSG_CONFIG.toByte()
         msg[1] = (w shr 8).toByte(); msg[2] = w.toByte()
         msg[3] = (hh shr 8).toByte(); msg[4] = hh.toByte()
-        System.arraycopy(csd, 0, msg, 5, csd.size)
+        msg[5] = (streamFps shr 8).toByte(); msg[6] = streamFps.toByte()
+        System.arraycopy(csd, 0, msg, 7, csd.size)
         config = msg
         RemoteService.instance?.broadcastConfig(msg)
     }
