@@ -35,6 +35,12 @@
             android:text="Connect" />
     </LinearLayout>
 
+    <Button
+        android:id="@+id/connectBluetooth"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Connect using Bluetooth (no Wi-Fi)" />
+
     <WebView
         android:id="@+id/controllerWeb"
         android:layout_width="match_parent"
