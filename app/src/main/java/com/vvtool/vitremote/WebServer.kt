@@ -339,6 +339,13 @@ class WebServer(
         // viewer never blocks the encoder. When the queue backs up, P-frames are dropped
         // until the next keyframe => latency stays low instead of growing.
         @Volatile var needKey = true
+        @Volatile var videoQueuedFrames = 0L
+            private set
+        @Volatile var videoSentFrames = 0L
+            private set
+        @Volatile var videoDroppedFrames = 0L
+            private set
+        val videoQueueDepth: Int get() = vq.size
         private val vq = java.util.concurrent.ArrayBlockingQueue<ByteArray>(3)
         private var vThread: Thread? = null
 
@@ -353,18 +360,24 @@ class WebServer(
                 return true
             }
             if (key) {
-                if (vq.remainingCapacity() == 0) vq.clear()
+                if (vq.remainingCapacity() == 0) {
+                    videoDroppedFrames += vq.size.toLong()
+                    vq.clear()
+                }
                 needKey = false
             } else if (needKey) {
+                videoDroppedFrames++
                 return false
             }
             if (!vq.offer(data)) {
                 // Never let a slow viewer create an unbounded frame backlog.
-                // Drop queued deltas and wait for a fresh keyframe to resync.
+                // Drop stale deltas and wait for a fresh keyframe to resync.
+                videoDroppedFrames += vq.size.toLong() + 1L
                 vq.clear()
                 needKey = true
                 return false
             }
+            videoQueuedFrames++
             startSender()
             return true
         }
@@ -373,7 +386,11 @@ class WebServer(
             if (vThread != null || socket.isClosed) return
             val sender = Thread({
                 try {
-                    while (!socket.isClosed) sendFrame(0x2, vq.take())
+                    while (!socket.isClosed) {
+                        val frame = vq.take()
+                        sendFrame(0x2, frame)
+                        videoSentFrames++
+                    }
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 } finally {
