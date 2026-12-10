@@ -102,7 +102,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, 100) ?: 100
         val scale = (battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100).coerceAtLeast(1)
         val plugged = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
-        val shouldHold = plugged || level * 100 / scale > 1
+        val shouldHold = prefs.enabled && (plugged || level * 100 / scale > 1)
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         if (shouldHold) {
             val lock = keepAliveWakeLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vitRemote:target-online").also {
