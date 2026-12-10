@@ -35,4 +35,5 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)
     implementation(libs.material)
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }
