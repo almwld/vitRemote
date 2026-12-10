@@ -57,6 +57,7 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
     }
     private var frameIndex = 0L
     private var displayOnly = false
+    private var connectionUrl: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,6 +82,7 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
             setBackgroundColor(0xCC10252D.toInt())
         }
         root.addView(status, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        status.setOnClickListener { connectionUrl?.let { if (!alive) connect(it) } }
         if (!displayOnly) {
             val controls = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -97,9 +99,7 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         }
         setContentView(root)
         surfaceView.setOnTouchListener { v, event ->
-            val x = (event.x / v.width.coerceAtLeast(1) * 10000).toInt().coerceIn(0, 10000)
-            val y = (event.y / v.height.coerceAtLeast(1) * 10000).toInt().coerceIn(0, 10000)
-            val point = mapToRemote(event.x, event.y, v.width.toFloat(), v.height.toFloat())
+                val point = mapToRemote(event.x, event.y, v.width.toFloat(), v.height.toFloat())
             if (point != null) when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> sendText("d:${point.first},${point.second}")
                 MotionEvent.ACTION_MOVE -> sendText("m:${point.first},${point.second}")
@@ -111,7 +111,7 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         surface = holder.surface
-        intent.getStringExtra("url")?.let { connect(it) }
+        intent.getStringExtra("url")?.let { connectionUrl = it; connect(it) }
     }
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
 
@@ -131,13 +131,13 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
     private fun connect(raw: String) {
         if (alive) return
         alive = true
-        setStatus("جارٍ الاتصال بالجهاز…")
+        setStatus("1/4 · التحقق من عنوان الجهاز والشبكة…\n2/4 · فتح قناة الاتصال الآمنة محلياً\n3/4 · طلب مشاركة الشاشة عند الحاجة\n4/4 · تجهيز عرض الشاشة والتحكم")
         thread(name = "vit-native-ws") {
             try {
                 val uri = URI(raw)
                 val host = uri.host ?: error("عنوان الجهاز غير صالح")
                 val port = if (uri.port > 0) uri.port else 8080
-                val s = Socket(host, port).apply { tcpNoDelay = true; keepAlive = true; soTimeout = 0 }
+                val s = Socket().apply { tcpNoDelay = true; keepAlive = true; connect(java.net.InetSocketAddress(host, port), 6000); soTimeout = 15000 }
                 socket = s
                 input = BufferedInputStream(s.getInputStream())
                 output = BufferedOutputStream(s.getOutputStream())
@@ -153,10 +153,11 @@ Sec-WebSocket-Version: 13\r
 ").toByteArray())
                 output!!.flush()
                 val response = readHttpHeaders(input!!)
-                check(response.startsWith("HTTP/1.1 101")) { "تعذر فتح قناة البث" }
+                check(response.startsWith("HTTP/1.1 101")) { "لم يستجب الجهاز على المنفذ 8080؛ تأكد من الشبكة وتشغيل vitRemote على الجهاز المستهدف" }
+                s.soTimeout = 0
                 sendText("V:720,2000,30")
                 sendText("i")
-                setStatus("تم الاتصال — انتظار بث الشاشة")
+                setStatus("1/4 ✓ تم الاتصال بالجهاز\n2/4 ✓ قناة التحكم جاهزة\n3/4 … بانتظار مشاركة الشاشة\n4/4 … تجهيز بث الشاشة الأصلي")
                 while (alive) {
                     val frame = readServerFrame(input!!) ?: break
                     when (frame.first) {
@@ -167,7 +168,7 @@ Sec-WebSocket-Version: 13\r
                     }
                 }
             } catch (e: Exception) {
-                setStatus("تعذر الاتصال: ${e.message ?: "تحقق من الشبكة"}")
+                setStatus("تعذر الاتصال: ${e.message ?: "تحقق من الشبكة"}\nاضغط هنا لإعادة المحاولة بعد التأكد من تشغيل الجهاز المستهدف على الشبكة نفسها.")
             } finally {
                 closeConnection()
             }
