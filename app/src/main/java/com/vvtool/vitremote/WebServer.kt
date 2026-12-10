@@ -52,7 +52,7 @@ class WebServer(
     private val maxAuthFailures = 5
     private val maxAuthEntries = 128
 
-    /** 0 = accepted, 1 = wrong PIN, 2 = temporarily rate limited. */
+    /** 0 = accepted, 1 = invalid capability token, 2 = temporarily rate limited. */
     private fun authenticate(address: String, supplied: String?): Int = synchronized(authLock) {
         val now = System.nanoTime() / 1_000_000L
         val expired = authWindows.filterValues { now - it.startedAtMs >= authWindowMs }.keys
