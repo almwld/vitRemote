@@ -175,7 +175,7 @@ function onFrame(d){
  if(WC.dec){
   if(!WC.key&&!key)return;
   if(WC.dec.decodeQueueSize>6){
-   if(!key){queueDrops++;requestKey();return}
+   if(!key){WC.key=false;queueDrops++;requestKey();return}
    // A fresh keyframe is the clean resynchronization point.
   }
   WC.key=true;
