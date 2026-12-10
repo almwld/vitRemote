@@ -222,7 +222,7 @@ function login(){
 $('pin').addEventListener('keydown',e=>{e.stopPropagation();if(e.key=='Enter')login()});
 
 function scheduleReconnect(){
- if(!localStorage.pin||reconnectTimer||document.hidden&&navigator.onLine===false)return;
+ if(!localStorage.pin||reconnectTimer||!navigator.onLine)return;
  const base=Math.min(30000,1000*Math.pow(2,Math.min(retry,5)));
  const delay=Math.round(base*(0.8+Math.random()*0.4));
  retry++;
@@ -294,7 +294,7 @@ function stream(){
 function setQ(v){q=v;localStorage.q=v;document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('on',b.dataset.q==q));stream()}
 document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>setQ(b.dataset.q));setQ(q);
 addEventListener('resize',()=>{clearTimeout(stream._t);stream._t=setTimeout(stream,300)});
-document.addEventListener('visibilitychange',stream);
+document.addEventListener('visibilitychange',()=>{stream();if(!document.hidden&&(!ws||ws.readyState===WebSocket.CLOSED))connect()});
 setInterval(()=>{if(showMode.m)$('stat').textContent=frames?`${frames} fps · ${(bytes/1024).toFixed(0)} KB/s`+(latN?` · ${Math.round(latSum/latN)} ms`:''):'Live · idle';frames=0;bytes=0;latSum=latN=0},1000);
 
 /* ================= Touch ================= */
