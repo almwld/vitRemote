@@ -132,6 +132,21 @@ class BluetoothTunnelService : Service() {
 
     private fun bridge(left: BluetoothSocket, right: Socket) = bridgeStreams(left, right)
 
+    private fun bridgeStreams(left: Socket, right: BluetoothSocket) {
+        val ended = AtomicBoolean(false)
+        fun finish() {
+            if (ended.compareAndSet(false, true)) {
+                try { left.close() } catch (_: Exception) {}
+                try { right.close() } catch (_: Exception) {}
+                sockets.remove(left); sockets.remove(right)
+            }
+        }
+        val a = Thread({ try { left.getInputStream().copyTo(right.outputStream); right.outputStream.flush() } catch (_: Exception) {} finally { finish() } }, "vit-bt-up")
+        val b = Thread({ try { right.inputStream.copyTo(left.getOutputStream()); left.shutdownOutput() } catch (_: Exception) {} finally { finish() } }, "vit-bt-down")
+        a.start(); b.start()
+        try { a.join(); b.join() } catch (_: InterruptedException) { Thread.currentThread().interrupt(); finish() }
+    }
+
     private fun bridgeStreams(left: java.net.Socket, right: java.net.Socket) {
         try {
             val a = Thread({ copy(left, right) }, "vit-bt-up")
@@ -147,27 +162,18 @@ class BluetoothTunnelService : Service() {
     }
 
     private fun bridgeStreams(left: BluetoothSocket, right: Socket) {
-        try {
-            val a = Thread({ copy(left, right) }, "vit-bt-up")
-            val b = Thread({ copy(right, left) }, "vit-bt-down")
-            a.start(); b.start()
-            a.join(); b.join()
-        } catch (_: Exception) {
-        } finally {
-            try { left.close() } catch (_: Exception) {}
-            try { right.close() } catch (_: Exception) {}
-            sockets.remove(left); sockets.remove(right)
+        val ended = AtomicBoolean(false)
+        fun finish() {
+            if (ended.compareAndSet(false, true)) {
+                try { left.close() } catch (_: Exception) {}
+                try { right.close() } catch (_: Exception) {}
+                sockets.remove(left); sockets.remove(right)
+            }
         }
-    }
-
-    private fun copy(from: java.net.Socket, to: java.net.Socket) {
-        try { from.getInputStream().copyTo(to.getOutputStream()); to.shutdownOutput() } catch (_: Exception) {}
-    }
-    private fun copy(from: BluetoothSocket, to: Socket) {
-        try { from.inputStream.copyTo(to.getOutputStream()); to.shutdownOutput() } catch (_: Exception) {}
-    }
-    private fun copy(from: Socket, to: BluetoothSocket) {
-        try { from.getInputStream().copyTo(to.outputStream); to.outputStream.flush() } catch (_: Exception) {}
+        val a = Thread({ try { left.inputStream.copyTo(right.getOutputStream()); right.shutdownOutput() } catch (_: Exception) {} finally { finish() } }, "vit-bt-up")
+        val b = Thread({ try { right.getInputStream().copyTo(left.outputStream); left.outputStream.flush() } catch (_: Exception) {} finally { finish() } }, "vit-bt-down")
+        a.start(); b.start()
+        try { a.join(); b.join() } catch (_: InterruptedException) { Thread.currentThread().interrupt(); finish() }
     }
 
     override fun onDestroy() {
