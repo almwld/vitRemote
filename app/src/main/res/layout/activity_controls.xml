@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:background="#101318">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:gravity="center" android:padding="8dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="vitRemote · Controls" android:textColor="#FFFFFF"
+            android:textStyle="bold" android:gravity="center" android:padding="4dp"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center">
+            <Button android:id="@+id/ctrlBack" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minWidth="0dp" android:text="Back"/>
+            <Button android:id="@+id/ctrlHome" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minWidth="0dp" android:text="Home"/>
+            <Button android:id="@+id/ctrlRecents" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minWidth="0dp" android:text="Apps"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center">
+            <Button android:id="@+id/ctrlVolDown" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minWidth="0dp" android:text="Vol −"/>
+            <Button android:id="@+id/ctrlPower" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minWidth="0dp" android:text="Power"/>
+            <Button android:id="@+id/ctrlVolUp" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minWidth="0dp" android:text="Vol +"/>
+        </LinearLayout>
+        <Button android:id="@+id/ctrlExpand" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="Expand / fit screen"/>
+    </LinearLayout>
+</ScrollView>
