@@ -275,11 +275,13 @@ class CaptureService : Service() {
 
     private fun setConfig(w: Int, hh: Int, raw: ByteArray) {
         val csd = SpsFix.annexB(raw)
-        val msg = ByteArray(5 + csd.size)
+        val streamFps = fps.coerceIn(5, 60)
+        val msg = ByteArray(7 + csd.size)
         msg[0] = MSG_CONFIG.toByte()
         msg[1] = (w shr 8).toByte(); msg[2] = w.toByte()
         msg[3] = (hh shr 8).toByte(); msg[4] = hh.toByte()
-        System.arraycopy(csd, 0, msg, 5, csd.size)
+        msg[5] = (streamFps shr 8).toByte(); msg[6] = streamFps.toByte()
+        System.arraycopy(csd, 0, msg, 7, csd.size)
         config = msg
         RemoteService.instance?.broadcastConfig(msg)
     }
