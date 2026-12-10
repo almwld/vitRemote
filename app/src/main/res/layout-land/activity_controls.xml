@@ -38,7 +38,10 @@
                 app:cornerRadius="12dp"
                 app:icon="@drawable/ic_fullscreen_pro"
                 app:iconGravity="top"
-                app:iconSize="16dp" />
+                app:iconSize="16dp" 
+                app:backgroundTint="?attr/colorSecondaryContainer"
+                android:textColor="?attr/colorOnSecondaryContainer"
+            />
         </LinearLayout>
 
         <LinearLayout
