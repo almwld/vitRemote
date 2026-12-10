@@ -117,6 +117,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
 
     /** Start/stop/restart the server according to the current settings. */
     fun applyConfig(attempt: Int = 0) {
+        updateKeepAliveWakeLock(null)
         main.removeCallbacksAndMessages(null)
         stopServer()
         if (!prefs.enabled) return
