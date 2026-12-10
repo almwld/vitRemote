@@ -36,6 +36,43 @@ class WebServer(
     val clients = CopyOnWriteArrayList<Client>()
     private val servers = ArrayList<ServerSocket>()
 
+    // Per-IP failed-authentication window. Kept bounded so source addresses cannot
+    // grow this map indefinitely on a device that may be exposed to a LAN.
+    private data class AuthWindow(val startedAtMs: Long, var failures: Int)
+    private val authLock = Any()
+    private val authWindows = LinkedHashMap<String, AuthWindow>()
+    private val authWindowMs = 60_000L
+    private val maxAuthFailures = 5
+    private val maxAuthEntries = 128
+
+    /** 0 = accepted, 1 = wrong PIN, 2 = temporarily rate limited. */
+    private fun authenticate(address: String, supplied: String?): Int = synchronized(authLock) {
+        val now = System.nanoTime() / 1_000_000L
+        val expired = authWindows.filterValues { now - it.startedAtMs >= authWindowMs }.keys
+        expired.forEach { authWindows.remove(it) }
+
+        val window = authWindows[address]
+        if (window != null && window.failures >= maxAuthFailures) return@synchronized 2
+
+        val candidate = supplied.orEmpty().toByteArray(Charsets.UTF_8)
+        val expected = pin.toByteArray(Charsets.UTF_8)
+        if (MessageDigest.isEqual(candidate, expected)) {
+            authWindows.remove(address)
+            return@synchronized 0
+        }
+
+        if (window != null) {
+            window.failures++
+        } else {
+            while (authWindows.size >= maxAuthEntries) {
+                val oldest = authWindows.entries.iterator()
+                if (oldest.hasNext()) { oldest.next(); oldest.remove() } else break
+            }
+            authWindows[address] = AuthWindow(now, 1)
+        }
+        1
+    }
+
     /** http on [port]; https on port+1 (secure context => WebCodecs, lowest latency). */
     fun start() {
         val ss = ServerSocket()
@@ -89,9 +126,16 @@ class WebServer(
 
             if (path == "/ws" && key != null) {
                 val k = query.split('&').firstOrNull { it.startsWith("k=") }?.substring(2)
-                if (k != pin) {
-                    respond(out, "401 Unauthorized", "text/plain", "Wrong PIN".toByteArray())
-                    return s.close()
+                when (authenticate(s.inetAddress?.hostAddress ?: "?", k)) {
+                    1 -> {
+                        respond(out, "401 Unauthorized", "text/plain", "Wrong PIN".toByteArray())
+                        return s.close()
+                    }
+                    2 -> {
+                        out.write("HTTP/1.1 429 Too Many Requests\\r\\nRetry-After: 60\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n".toByteArray())
+                        out.flush()
+                        return s.close()
+                    }
                 }
                 val accept = Base64.encodeToString(
                     MessageDigest.getInstance("SHA-1")
