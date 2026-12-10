@@ -179,7 +179,12 @@ class ControllerActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    private fun launchNativeViewer(url: String) {\n        val prepared = prepareDisplayUrl(url)\n        startActivity(Intent(this, NativeRemoteViewerActivity::class.java).putExtra("url", prepared))\n    }\n\n    private fun openIpTarget() {
+    private fun launchNativeViewer(url: String) {
+        val prepared = prepareDisplayUrl(url)
+        startActivity(Intent(this, NativeRemoteViewerActivity::class.java).putExtra("url", prepared))
+    }
+
+    private fun openIpTarget() {
         val host = address.text.toString().trim()
         val octets = host.split('.')
         val valid = octets.size == 4 && octets.all { val n = it.toIntOrNull(); n != null && n in 0..255 && it == n.toString() }
