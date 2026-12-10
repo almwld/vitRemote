@@ -1,9 +1,6 @@
 name: Android build
 
 on:
-  push:
-    branches:
-      - feat/persistent-remote-access
   pull_request:
     branches:
       - main
