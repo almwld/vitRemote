@@ -22,8 +22,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -98,32 +96,18 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
         }
 
-        val port = findViewById<EditText>(R.id.port)
-        port.setText(prefs.port.toString())
-        port.setOnEditorActionListener { v, id, _ ->
-            if (id == EditorInfo.IME_ACTION_DONE) { savePort(v as EditText); v.clearFocus() }
-            false
-        }
-        port.setOnFocusChangeListener { v, has -> if (!has) savePort(v as EditText) }
+
     }
 
     override fun onResume() { super.onResume(); ui.post(tick) }
     override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
-
-    private fun savePort(et: EditText) {
-        val p = et.text.toString().toIntOrNull()
-        if (p == null || p !in 1024..65535) {
-            et.setText(prefs.port.toString())
-            Toast.makeText(this, "Port: 1024–65535", Toast.LENGTH_SHORT).show()
-        } else if (p != prefs.port) { prefs.port = p; restart() }
-    }
 
     private fun restart() {
         RemoteService.instance?.applyConfig()
         refresh()
     }
 
-    private fun urls() = Prefs.localIps().map { "http://$it:${prefs.port}/?t=${prefs.accessToken}" }
+    private fun urls() = Prefs.localIps().map { "http://$it:8080/" }
 
     private fun a11yEnabled(): Boolean {
         val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
