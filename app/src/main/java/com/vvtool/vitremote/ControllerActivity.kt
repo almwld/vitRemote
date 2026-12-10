@@ -29,7 +29,7 @@ class ControllerActivity : AppCompatActivity() {
             val raw = address.text.toString().trim()
             val uri = android.net.Uri.parse(raw)
             if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank() ||
-                uri.queryParameter("t").isNullOrBlank()) {
+                uri.getQueryParameter("t").isNullOrBlank()) {
                 Toast.makeText(this, "Paste the target phone's secure access link", Toast.LENGTH_LONG).show()
                 return
             }
