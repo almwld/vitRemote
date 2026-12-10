@@ -63,6 +63,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         info = findViewById(R.id.info)
+        findViewById<MaterialButton>(R.id.btnController).setOnClickListener { startActivity(Intent(this, ControllerActivity::class.java)) }
+
         btnA11y = findViewById(R.id.btnA11y)
         btnA11y.setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
 
