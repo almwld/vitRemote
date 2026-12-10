@@ -130,54 +130,72 @@ function fragment(seq,dts,dur,key,data){
 }
 
 /* ================= Video player (MSE, low-latency) ================= */
-const P={ms:null,sb:null,queue:[],ready:false,key:false,seq:1,dts:0,dur:1,last:0,w:0,h:0,arr:{}};
+const P={ms:null,sb:null,queue:[],ready:false,key:false,seq:1,dts:0,dur:33,last:0,w:0,h:0,arr:{},error:''};
 if(vid.requestVideoFrameCallback){const cb=(now,m)=>{const k=Math.round(m.mediaTime*1000),t0=P.arr[k];if(t0){lat(m.expectedDisplayTime-t0);delete P.arr[k]}vid.requestVideoFrameCallback(cb)};vid.requestVideoFrameCallback(cb)}
 function hex(n){return n.toString(16).padStart(2,'0')}
 // WebCodecs (lowest latency) is only exposed on secure origins: localhost / https
-const WC={dec:null,csd:null,key:false,ts:0,arr:new Map()};
+const WC={dec:null,csd:null,key:false,ts:0,arr:new Map(),error:''};
+let rxFrames=0,decodedFrames=0,mseAppends=0,configCount=0,queueDrops=0;
 let latSum=0,latN=0;const lat=v=>{if(v>=0&&v<5000){latSum+=v;latN++}};
 function onConfig(d){
+ configCount++;
  const w=d[1]<<8|d[2],h=d[3]<<8|d[4];let sps,pps;
  for(const n of nalus(d.subarray(5))){const t=n[0]&31;if(t==7)sps=n;else if(t==8)pps=n}
  if(!sps||!pps)return;
  if(window.VideoDecoder){
   try{WC.dec&&WC.dec.close()}catch(e){}
   WC.csd=d.subarray(5).slice();WC.key=false;
-  WC.dec=new VideoDecoder({output:f=>{const t0=WC.arr.get(f.timestamp);if(t0){lat(performance.now()-t0);WC.arr.delete(f.timestamp)}if(cv.width!=f.displayWidth||cv.height!=f.displayHeight){cv.width=f.displayWidth;cv.height=f.displayHeight}cx.drawImage(f,0,0);f.close()},error:()=>{WC.dec=null}});
+  WC.error='';
+  WC.dec=new VideoDecoder({output:f=>{const t0=WC.arr.get(f.timestamp);if(t0){lat(performance.now()-t0);WC.arr.delete(f.timestamp)}if(cv.width!=f.displayWidth||cv.height!=f.displayHeight){cv.width=f.displayWidth;cv.height=f.displayHeight}cx.drawImage(f,0,0);decodedFrames++;f.close()},error:e=>{WC.error=e.message||String(e);snack('H.264 decode error: '+WC.error);try{WC.dec&&WC.dec.close()}catch(_){}WC.dec=null;WC.key=false;send('k')}});
   WC.dec.configure({codec:`avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}`,optimizeForLatency:true});
   return;
  }
  if(!window.MediaSource)return;
  const mime=`video/mp4; codecs="avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}"`;
- if(!MediaSource.isTypeSupported(mime)){snack('Browser cannot play H.264');return}
- Object.assign(P,{queue:[initSeg(sps,pps,w,h)],ready:false,key:false,seq:1,dts:0,w,h,arr:{}});
+ if(!MediaSource.isTypeSupported(mime)){P.error='Unsupported MIME: '+mime;snack('Browser cannot play H.264');return}
+ P.error='';
+ Object.assign(P,{queue:[initSeg(sps,pps,w,h)],ready:false,key:false,seq:1,dts:0,dur:33,w,h,arr:{}});
  const ms=new MediaSource();P.ms=ms;
  vid.src=URL.createObjectURL(ms);
  ms.addEventListener('sourceopen',()=>{
   if(P.ms!==ms)return;
   URL.revokeObjectURL(vid.src);
-  P.sb=ms.addSourceBuffer(mime);P.sb.mode='segments';
-  P.sb.addEventListener('updateend',pumpSB);
-  P.ready=true;pumpSB();
+  try{
+   P.sb=ms.addSourceBuffer(mime);P.sb.mode='segments';
+   P.sb.addEventListener('updateend',pumpSB);
+   P.sb.addEventListener('error',()=>{P.error='SourceBuffer error';snack(P.error)});
+   P.ready=true;pumpSB();
+  }catch(e){P.error=e.message||String(e);snack('MSE setup error: '+P.error)}
  },{once:true});
 }
 function onFrame(d){
  const key=d[1]==1;
+ rxFrames++;
  if(WC.dec){
   if(!WC.key&&!key)return;
-  if(WC.dec.decodeQueueSize>8&&!key)return; // decoder behind: skip until it catches up
+  if(WC.dec.decodeQueueSize>6){
+   if(!key){queueDrops++;send('k');return}
+   // A fresh keyframe is the clean resynchronization point.
+  }
   WC.key=true;
   const data=key?cat([WC.csd,d.subarray(2)]):d.subarray(2);
-  const ts=(WC.ts+=16666);WC.arr.set(ts,performance.now());if(WC.arr.size>300)WC.arr.clear();
-  WC.dec.decode(new EncodedVideoChunk({type:key?'key':'delta',timestamp:ts,data}));
+  const ts=(WC.ts+=16666);WC.arr.set(ts,performance.now());if(WC.arr.size>120)WC.arr.clear();
+  try{WC.dec.decode(new EncodedVideoChunk({type:key?'key':'delta',timestamp:ts,data}))}
+  catch(e){WC.error=e.message||String(e);snack('H.264 decode error: '+WC.error);WC.key=false;send('k')}
   frames++;bytes+=d.length;showMode('canvas');return;
  }
  if(!P.ms||(!P.key&&!key))return;
- P.key=true;
  const parts=[];
  for(const n of nalus(d.subarray(2))){const t=n[0]&31;if(t==7||t==8||t==9)continue;parts.push(U(u32(n.length)),n)}
  if(!parts.length)return;
- // Each frame gets a short duration so playback waits at the live edge instead of building a buffer
+ // Keep at most three pending fragments. Drop stale deltas and resume on a keyframe.
+ if(P.queue.length>=3){
+  const init=!P.ready&&P.queue.length?P.queue[0]:null;
+  P.queue.length=0;if(init)P.queue.push(init);
+  P.key=false;queueDrops++;send('k');
+  if(!key)return;
+ }
+ P.key=true;
  P.arr[P.dts]=performance.now();if(P.dts%600==0)for(const k in P.arr)if(k<P.dts-600)delete P.arr[k];
  P.queue.push(fragment(P.seq++,P.dts,P.dur,key,cat(parts)));P.dts+=P.dur;
  frames++;bytes+=d.length;pumpSB();
@@ -188,18 +206,19 @@ function pumpSB(){
  try{
   // Trim old data now and then to keep memory flat
   if(vid.buffered.length&&vid.currentTime-vid.buffered.start(0)>20&&P.queue.length<3){sb.remove(0,vid.currentTime-5);return}
-  sb.appendBuffer(P.queue.shift());
- }catch(e){P.queue=[]}
+  sb.appendBuffer(P.queue.shift());mseAppends++;
+ }catch(e){P.error=e.message||String(e);P.queue=[];P.key=false;snack('MSE append error: '+P.error);send('k')}
 }
 // Keep the playhead at the live edge: catch up by playing slightly faster; only seek when far
 // behind (a seek flushes the decoder, so it must stay rare)
 setInterval(()=>{
  if(!vid.buffered.length)return;
- const lag=vid.buffered.end(vid.buffered.length-1)-vid.currentTime;
- if(lag>0.3){vid.currentTime=vid.buffered.end(vid.buffered.length-1);return}
- const r=lag>0.02?2:1;if(vid.playbackRate!=r)vid.playbackRate=r;
+ const end=vid.buffered.end(vid.buffered.length-1),lag=end-vid.currentTime;
+ if(lag>0.75){vid.currentTime=end;return}
+ // Gentle catch-up only: aggressive 2x playback makes live video visibly jerky.
+ const r=lag>0.12?1.08:1;if(vid.playbackRate!=r)vid.playbackRate=r;
  if(vid.paused)vid.play().catch(()=>{});
-},50);
+},100);
 
 function showMode(m){
  if(showMode.m==m)return;showMode.m=m;
@@ -295,7 +314,7 @@ function setQ(v){q=v;localStorage.q=v;document.querySelectorAll('#seg button').f
 document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>setQ(b.dataset.q));setQ(q);
 addEventListener('resize',()=>{clearTimeout(stream._t);stream._t=setTimeout(stream,300)});
 document.addEventListener('visibilitychange',()=>{stream();if(!document.hidden&&(!ws||ws.readyState===WebSocket.CLOSED))connect()});
-setInterval(()=>{if(showMode.m)$('stat').textContent=frames?`${frames} fps · ${(bytes/1024).toFixed(0)} KB/s`+(latN?` · ${Math.round(latSum/latN)} ms`:''):'Live · idle';frames=0;bytes=0;latSum=latN=0},1000);
+setInterval(()=>{if(showMode.m)$('stat').textContent=`RX ${rxFrames}/s · decode ${decodedFrames}/s · MSE ${mseAppends}/s · q ${P.queue.length} · drop ${queueDrops}`+(latN?` · ${Math.round(latSum/latN)} ms`:'');frames=0;bytes=0;rxFrames=0;decodedFrames=0;mseAppends=0;latSum=latN=0},1000);
 
 /* ================= Touch ================= */
 const cur=()=>showMode.m=='jpeg'?img:showMode.m=='canvas'?cv:vid;
@@ -363,7 +382,7 @@ function showInfo(d){
   it('volume_up','Volume',`${d.vol}/${d.volMax}`,d.vol/d.volMax*100),
   it('wifi','IP',d.ip),
   it('schedule','Uptime',ft(d.uptime)),
-  it('videocam','Stream',d.capture+(d.video?` · encode ${d.encMs} ms`:'')),
+  it('videocam','Stream',d.capture+(d.video?` · enc ${d.vEnc||0} · sent ${d.vSent||0} · drop ${d.vDrop||0} · q ${d.vQueue||0} · codec err ${d.vCodecErr||0}`:'')+(d.vErr?` · ${d.vErr}`:'')),
  ].join('');
  stream();
 }
