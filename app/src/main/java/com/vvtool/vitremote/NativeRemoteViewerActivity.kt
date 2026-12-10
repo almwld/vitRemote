@@ -143,14 +143,13 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
                 output = BufferedOutputStream(s.getOutputStream())
                 val keyBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
                 val key = Base64.getEncoder().encodeToString(keyBytes)
-                output!!.write(("GET /ws HTTP/1.1\r
-Host: $host:$port\r
-Upgrade: websocket\r
-Connection: Upgrade\r
-Sec-WebSocket-Key: $key\r
-Sec-WebSocket-Version: 13\r
-\r
-").toByteArray())
+                output!!.write(("GET /ws HTTP/1.1\r\n" +
+                    "Host: $host:$port\r\n" +
+                    "Upgrade: websocket\r\n" +
+                    "Connection: Upgrade\r\n" +
+                    "Sec-WebSocket-Key: $key\r\n" +
+                    "Sec-WebSocket-Version: 13\r\n" +
+                    "\r\n").toByteArray())
                 output!!.flush()
                 val response = readHttpHeaders(input!!)
                 check(response.startsWith("HTTP/1.1 101")) { "لم يستجب الجهاز على المنفذ 8080؛ تأكد من الشبكة وتشغيل vitRemote على الجهاز المستهدف" }
