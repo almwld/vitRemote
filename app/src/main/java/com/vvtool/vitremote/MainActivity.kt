@@ -11,6 +11,8 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.BatteryManager
@@ -25,6 +27,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -34,6 +37,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 
 class MainActivity : AppCompatActivity() {
 
@@ -45,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private val admin by lazy { ComponentName(this, AdminReceiver::class.java) }
     private val dpm by lazy { getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager }
     private lateinit var info: LinearLayout
+    private var lastQrPayload: String? = null
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { refresh(); ui.postDelayed(this, 2000) }
@@ -186,6 +192,30 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<TextView>(R.id.url).text = urls().firstOrNull() ?: "No network"
+
+        // The QR contains only the target LAN endpoint; it carries no credentials.
+        val targetHost = Prefs.localIps().firstOrNull()
+        val qrView = findViewById<ImageView>(R.id.targetQr)
+        if (targetHost.isNullOrBlank()) {
+            qrView.visibility = View.GONE
+            lastQrPayload = null
+        } else {
+            qrView.visibility = View.VISIBLE
+            val payload = "vitremote://connect?host=$targetHost&port=8080&transport=wifi&v=1"
+            if (payload != lastQrPayload) {
+                try {
+                    val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 720, 720)
+                    val pixels = IntArray(matrix.width * matrix.height)
+                    for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+                        pixels[y * matrix.width + x] = if (matrix[x, y]) Color.BLACK else Color.WHITE
+                    }
+                    qrView.setImageBitmap(Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888))
+                    lastQrPayload = payload
+                } catch (_: Exception) {
+                    qrView.visibility = View.GONE
+                }
+            }
+        }
         findViewById<MaterialButton>(R.id.btnBluetoothServer).text =
             if (BluetoothTunnelService.runningMode == "server") "Stop Bluetooth receiver" else "Enable Bluetooth receiver (target phone)"
         
