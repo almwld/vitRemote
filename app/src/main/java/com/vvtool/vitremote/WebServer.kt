@@ -12,6 +12,7 @@ import java.security.MessageDigest
 import java.util.LinkedHashMap
 import java.util.concurrent.Semaphore
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPOutputStream
 
 /**
@@ -36,7 +37,9 @@ class WebServer(
     }.toByteArray()
 
     val clients = CopyOnWriteArrayList<Client>()
-    private val servers = ArrayList<ServerSocket>()
+    private val servers = CopyOnWriteArrayList<ServerSocket>()
+    private val activeSockets = CopyOnWriteArrayList<Socket>()
+    private val started = AtomicBoolean(false)
 
     // Per-IP failed-authentication window. Kept bounded so source addresses cannot
     // grow this map indefinitely on a device that may be exposed to a LAN.
@@ -78,34 +81,58 @@ class WebServer(
     }
 
     /** http on [port]; https on port+1 (secure context => WebCodecs, lowest latency). */
+    @Synchronized
     fun start() {
-        val ss = ServerSocket()
-        ss.reuseAddress = true
-        ss.bind(InetSocketAddress(port), 16)
-        servers.add(ss); acceptLoop(ss)
+        if (!started.compareAndSet(false, true)) return
         try {
-            Tls.context?.serverSocketFactory?.createServerSocket()?.let { ts ->
-                ts.reuseAddress = true
-                ts.bind(InetSocketAddress(port + 1), 16)
-                servers.add(ts); acceptLoop(ts)
+            val ss = ServerSocket()
+            ss.reuseAddress = true
+            ss.bind(InetSocketAddress(port), 16)
+            servers.add(ss)
+            acceptLoop(ss)
+            try {
+                Tls.context?.serverSocketFactory?.createServerSocket()?.let { ts ->
+                    ts.reuseAddress = true
+                    ts.bind(InetSocketAddress(port + 1), 16)
+                    servers.add(ts)
+                    acceptLoop(ts)
+                }
+            } catch (_: Exception) {
+                // HTTPS is optional; HTTP remains available when TLS is not configured.
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            stop()
+            throw e
+        }
     }
 
     private fun acceptLoop(ss: ServerSocket) {
         Thread({
-            while (!ss.isClosed) {
+            while (started.get() && !ss.isClosed) {
                 val s = try { ss.accept() } catch (_: Exception) { break }
                 if (!connectionSlots.tryAcquire()) {
                     try { s.close() } catch (_: Exception) {}
                     continue
                 }
+                activeSockets.add(s)
+                if (!started.get()) {
+                    activeSockets.remove(s)
+                    try { s.close() } catch (_: Exception) {}
+                    connectionSlots.release()
+                    continue
+                }
                 val worker = Thread({
-                    try { handle(s) } finally { connectionSlots.release() }
+                    try {
+                        handle(s)
+                    } finally {
+                        activeSockets.remove(s)
+                        connectionSlots.release()
+                    }
                 }, "vit-conn").apply { isDaemon = true }
                 try {
                     worker.start()
                 } catch (_: Exception) {
+                    activeSockets.remove(s)
                     try { s.close() } catch (_: Exception) {}
                     connectionSlots.release()
                 }
@@ -113,9 +140,14 @@ class WebServer(
         }, "vit-accept").apply { isDaemon = true }.start()
     }
 
+    @Synchronized
     fun stop() {
+        started.set(false)
         servers.forEach { try { it.close() } catch (_: Exception) {} }
         servers.clear()
+        // Close HTTP handshakes as well as established WebSockets immediately.
+        activeSockets.forEach { try { it.close() } catch (_: Exception) {} }
+        activeSockets.clear()
         clients.forEach { it.close() }
         clients.clear()
     }
@@ -166,9 +198,13 @@ class WebServer(
                 s.soTimeout = 0
                 val c = Client(s, out)
                 clients.add(c)
-                listener.onOpen(c)
-                try { wsLoop(c, inp) } finally {
-                    clients.remove(c); c.close(); listener.onClose(c)
+                try {
+                    listener.onOpen(c)
+                    wsLoop(c, inp)
+                } finally {
+                    clients.remove(c)
+                    c.close()
+                    try { listener.onClose(c) } catch (_: Exception) {}
                 }
             } else if (path == "/" || path == "/index.html") {
                 val gz = headers["accept-encoding"]?.contains("gzip") == true
@@ -334,12 +370,26 @@ class WebServer(
         }
 
         @Synchronized private fun startSender() {
-            if (vThread != null) return
-            vThread = Thread({
+            if (vThread != null || socket.isClosed) return
+            val sender = Thread({
                 try {
                     while (!socket.isClosed) sendFrame(0x2, vq.take())
-                } catch (_: InterruptedException) {}
-            }, "vit-send").apply { isDaemon = true; start() }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                } finally {
+                    synchronized(this) {
+                        if (vThread === Thread.currentThread()) vThread = null
+                        if (!socket.isClosed && vq.isNotEmpty()) startSender()
+                    }
+                }
+            }, "vit-send").apply { isDaemon = true }
+            vThread = sender
+            try {
+                sender.start()
+            } catch (_: Exception) {
+                if (vThread === sender) vThread = null
+                close()
+            }
         }
 
         fun send(text: String) = sendFrame(0x1, text.toByteArray(Charsets.UTF_8))
@@ -362,9 +412,13 @@ class WebServer(
             try { out.write(buf); out.flush() } catch (_: Exception) { close() }
         }
 
+        @Synchronized
         fun close() {
             try { socket.close() } catch (_: Exception) {}
-            vThread?.interrupt()
+            vq.clear()
+            val sender = vThread
+            vThread = null
+            sender?.interrupt()
         }
     }
 }
