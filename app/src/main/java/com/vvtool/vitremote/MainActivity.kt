@@ -88,7 +88,7 @@ class MainActivity : AppCompatActivity() {
             isChecked = prefs.enabled
             setOnCheckedChangeListener { _, on -> prefs.enabled = on; restart() }
         }
-        findViewById<MaterialButton>(R.id.btnPin).setOnClickListener { prefs.newPin(); restart() }
+        
 
         findViewById<TextView>(R.id.url).setOnClickListener {
             (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager)
@@ -121,7 +121,7 @@ class MainActivity : AppCompatActivity() {
         refresh()
     }
 
-    private fun urls() = Prefs.localIps().map { "http://$it:${prefs.port}" }
+    private fun urls() = Prefs.localIps().map { "http://$it:${prefs.port}/?t=${prefs.accessToken}" }
 
     private fun a11yEnabled(): Boolean {
         val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
@@ -158,7 +158,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<TextView>(R.id.url).text = urls().firstOrNull() ?: "No network"
-        findViewById<TextView>(R.id.pin).text = prefs.pin
+        
 
         btnA11y.text = if (a11y) "On" else "Enable"
         btnA11y.isEnabled = !a11y
