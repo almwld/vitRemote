@@ -216,7 +216,7 @@
                         android:layout_height="20dp"
                         android:contentDescription="Accessibility"
                         android:src="@drawable/ic_accessibility_pro"
-                        app:tint="?attr/colorPrimary" />
+                        android:tint="?attr/colorPrimary" />
                     <TextView
                         style="@style/RowLabel"
                         android:layout_marginStart="12dp"
@@ -242,7 +242,7 @@
                         android:layout_height="20dp"
                         android:contentDescription="Screen capture"
                         android:src="@drawable/ic_screen_capture"
-                        app:tint="?attr/colorPrimary" />
+                        android:tint="?attr/colorPrimary" />
                     <TextView
                         style="@style/RowLabel"
                         android:layout_marginStart="12dp"
@@ -267,7 +267,7 @@
                         android:layout_height="20dp"
                         android:contentDescription="Screen lock"
                         android:src="@drawable/ic_lock_pro"
-                        app:tint="?attr/colorPrimary" />
+                        android:tint="?attr/colorPrimary" />
                     <TextView
                         style="@style/RowLabel"
                         android:layout_marginStart="12dp"
@@ -293,7 +293,7 @@
                         android:layout_height="20dp"
                         android:contentDescription="Battery optimization"
                         android:src="@drawable/ic_battery_pro"
-                        app:tint="?attr/colorPrimary" />
+                        android:tint="?attr/colorPrimary" />
                     <TextView
                         style="@style/RowLabel"
                         android:layout_marginStart="12dp"
@@ -334,7 +334,7 @@
                     android:layout_height="20dp"
                     android:contentDescription="Web server"
                     android:src="@drawable/ic_server_pro"
-                    app:tint="?attr/colorPrimary" />
+                    android:tint="?attr/colorPrimary" />
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
