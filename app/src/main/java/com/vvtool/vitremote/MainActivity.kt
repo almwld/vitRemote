@@ -171,6 +171,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<TextView>(R.id.url).text = urls().firstOrNull() ?: "No network"
+        findViewById<MaterialButton>(R.id.btnBluetoothServer).text =
+            if (BluetoothTunnelService.runningMode == "server") "Stop Bluetooth receiver" else "Enable Bluetooth receiver (target phone)"
         
 
         btnA11y.text = if (a11y) "On" else "Enable"
