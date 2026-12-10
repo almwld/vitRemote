@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
@@ -26,15 +27,23 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
+import com.google.zxing.ResultPoint
+import com.journeyapps.barcodescanner.BarcodeCallback
+import com.journeyapps.barcodescanner.BarcodeResult
+import com.journeyapps.barcodescanner.DecoratedBarcodeView
 import androidx.appcompat.app.AppCompatActivity
 
 class ControllerActivity : AppCompatActivity() {
     companion object {
         const val ACTION_REMOTE_CONTROL = "com.vvtool.vitremote.REMOTE_CONTROL"
         private const val REQ_BT = 4102
+        private const val REQ_CAMERA = 4105
     }
     private lateinit var address: EditText
     private lateinit var web: WebView
+    private lateinit var qrScanner: DecoratedBarcodeView
+    private var qrScannerActive = false
     private val ui = Handler(Looper.getMainLooper())
     private val controlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -53,6 +62,19 @@ class ControllerActivity : AppCompatActivity() {
         setContentView(R.layout.activity_controller)
         address = findViewById(R.id.targetUrl)
         web = findViewById(R.id.controllerWeb)
+        qrScanner = findViewById(R.id.qrScanner)
+        findViewById<Button>(R.id.scanQr).setOnClickListener { toggleQrScanner() }
+        qrScanner.decodeContinuous(object : BarcodeCallback {
+            override fun barcodeResult(result: BarcodeResult) {
+                if (!qrScannerActive) return
+                qrScannerActive = false
+                qrScanner.pause()
+                qrScanner.visibility = View.GONE
+                findViewById<Button>(R.id.scanQr).text = "Scan target QR code"
+                handleTargetQr(result.text)
+            }
+            override fun possibleResultPoints(resultPoints: List<ResultPoint>) = Unit
+        })
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.mediaPlaybackRequiresUserGesture = false
@@ -106,6 +128,57 @@ class ControllerActivity : AppCompatActivity() {
         }
     }
 
+
+    private fun toggleQrScanner() {
+        if (qrScanner.visibility == View.VISIBLE) {
+            qrScannerActive = false
+            qrScanner.pause()
+            qrScanner.visibility = View.GONE
+            findViewById<Button>(R.id.scanQr).text = "Scan target QR code"
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+            return
+        }
+        qrScanner.visibility = View.VISIBLE
+        qrScannerActive = true
+        findViewById<Button>(R.id.scanQr).text = "Close scanner"
+        qrScanner.resume()
+    }
+
+    private fun handleTargetQr(raw: String) {
+        try {
+            val uri = Uri.parse(raw)
+            val host = uri.getQueryParameter("host") ?: throw IllegalArgumentException()
+            val port = uri.getQueryParameter("port")?.toIntOrNull()
+            val octets = host.split('.')
+            val validIp = octets.size == 4 && octets.all {
+                val n = it.toIntOrNull()
+                n != null && n in 0..255 && it == n.toString()
+            }
+            if (uri.scheme != "vitremote" || uri.host != "connect" || port != 8080 || !validIp) {
+                throw IllegalArgumentException()
+            }
+            address.setText(host)
+            openIpTarget()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Invalid vitRemote QR code. Scan the code shown on the target phone.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (qrScannerActive && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            qrScanner.resume()
+        }
+    }
+
+    override fun onPause() {
+        if (::qrScanner.isInitialized) qrScanner.pause()
+        super.onPause()
+    }
+
     private fun openIpTarget() {
         val host = address.text.toString().trim()
         val octets = host.split('.')
@@ -149,6 +222,11 @@ class ControllerActivity : AppCompatActivity() {
     @Deprecated("Legacy runtime permission callback")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_CAMERA) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) toggleQrScanner()
+            else Toast.makeText(this, "Camera permission is needed to scan the target QR code", Toast.LENGTH_LONG).show()
+            return
+        }
         if (requestCode == REQ_BT && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) showPairedDevices()
         else if (requestCode == REQ_BT) Toast.makeText(this, "Bluetooth permission is required", Toast.LENGTH_LONG).show()
     }
