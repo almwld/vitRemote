@@ -87,6 +87,15 @@ class ControllerActivity : AppCompatActivity() {
                 ActivityOptions.makeBasic().setLaunchDisplayId(display.displayId).toBundle())
             return url + if (url.contains("?")) "&layout=display" else "?layout=display"
         } catch (_: Exception) {
+            findViewById<View>(R.id.controllerHeader).visibility = View.VISIBLE
+            findViewById<View>(R.id.ipConnectRow).visibility = View.VISIBLE
+            findViewById<View>(R.id.connectBluetooth).visibility = View.VISIBLE
+            findViewById<View>(R.id.controllerRoot).setPadding(12, 12, 12, 12)
+            if (Build.VERSION.SDK_INT >= 30) window.insetsController?.show(WindowInsets.Type.systemBars())
+            else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = 0
+            }
             Toast.makeText(this, "Using single-screen controller", Toast.LENGTH_SHORT).show()
             return url
         }
