@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -58,6 +60,10 @@ class CaptureService : Service() {
 
     // Requested stream (all accessed on h)
     private var wantW = 0
+    private var batteryReceiverRegistered = false
+    private val batteryReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) { h.post { reconfigure() } }
+    }
     private var kbps = 2000
     private var fps = 30
     private var curKey = ""
@@ -107,6 +113,7 @@ class CaptureService : Service() {
         }, h)
         projection = p
         instance = this
+        if (!batteryReceiverRegistered) { registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED)); batteryReceiverRegistered = true }
         (getSystemService(DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, h)
         displayListenerRegistered = true
         RemoteService.instance?.onCaptureChanged()
@@ -132,6 +139,7 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         instance = null
+        if (batteryReceiverRegistered) { try { unregisterReceiver(batteryReceiver) } catch (_: Exception) {}; batteryReceiverRegistered = false }
         if (displayListenerRegistered) {
             (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener)
             displayListenerRegistered = false
@@ -163,7 +171,7 @@ class CaptureService : Service() {
 
     private fun reconfigure() {
         val p = projection ?: return
-        if (wantW <= 0) { release(); return }
+        if (wantW <= 0 || atCriticalBattery()) { release(); return }
         val sz = DeviceInfo.screenSize(this)
         // Encoders want multiples of 16
         val tw = (minOf(wantW, sz.x) / 16 * 16).coerceAtLeast(160)
@@ -196,6 +204,14 @@ class CaptureService : Service() {
             "vitRemote", tw, th, resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, s, null, h
         )
+    }
+
+    private fun atCriticalBattery(): Boolean {
+        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
+        val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 100)
+        val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        val plugged = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        return !plugged && level * 100 / scale <= 1
     }
 
     private fun createEncoder(w: Int, hh: Int): MediaCodec {
