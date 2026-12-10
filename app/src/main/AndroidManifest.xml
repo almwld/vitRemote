@@ -29,6 +29,10 @@
         </activity>
 
         <activity
+            android:name=".ControllerActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ProjectionActivity"
             android:excludeFromRecents="true"
             android:exported="false"
