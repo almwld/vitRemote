@@ -1,20 +1,20 @@
 # Two-phone and Bluetooth HID architecture
 
-Status: partially implemented on `feat/persistent-remote-access`. The PIN-free capability-link flow, embedded controller WebView entry point, and critical-battery encoder pause are implemented in source. Native peer discovery, QR/mutual pairing, Bluetooth HID, and a fully native video/control surface remain planned and are not claimed as complete.
+Status: partially implemented on `feat/persistent-remote-access`. The unauthenticated IP-only LAN flow on port 8080, embedded controller WebView entry point, and critical-battery encoder pause are implemented in source. Native peer discovery, QR/mutual pairing, Bluetooth HID, and a fully native video/control surface remain planned and are not claimed as complete.
 
 ## Product behavior
 
 Install vitRemote on both Android phones. Either phone can be selected as:
 
 - **Controller**: discovers/connects to a target, displays its live stream, and sends input.
-- **Target**: exposes a protected control endpoint, requests user-approved screen capture, streams H.264, and receives input commands.
+- **Target**: exposes an unauthenticated control endpoint, requests user-approved screen capture, streams H.264, and receives input commands.
 
 The role is a runtime choice, not a build flavor and not a permanent Motorola/LG assignment. A phone may switch roles after stopping its current session. Do not start a second capture projection or a second control server when switching.
 
 ## Separate the three transports
 
-1. **Video**: MediaProjection -> MediaCodec H.264 -> authenticated vitRemote session -> decoder on controller. Keep this independent from input transport.
-2. **Network control**: authenticated, encrypted session for device discovery/handshake, session state, touch/keyboard commands, telemetry, and fallback when Bluetooth is unavailable. LAN is supported; remote networks require a VPN such as WireGuard/Tailscale or a hardened relay. Never expose the current HTTP control port directly to the public internet.
+1. **Video**: MediaProjection -> MediaCodec H.264 -> vitRemote session -> decoder on controller. Keep this independent from input transport.
+2. **Network control**: plain HTTP/WebSocket session for session state, touch/keyboard commands, and telemetry. The current IP-only mode has no authentication or transport encryption; restrict it to a trusted LAN or private VPN. Never expose port 8080 directly to the public internet.
 3. **Bluetooth HID**: optional local input bridge. The controller phone registers as a Bluetooth HID *device* using Android `BluetoothHidDevice`; the target phone is the HID *host* through its system Bluetooth stack. HID carries keyboard/mouse reports only; it does not carry video, capture screen pixels, or grant unrestricted Android control.
 
 ## Always-on target behavior and Android limits
@@ -36,8 +36,8 @@ The role is a runtime choice, not a build flavor and not a permanent Motorola/LG
 
 ## Session and security contract
 
-- The six-digit PIN is removed. The current browser bridge uses a persistent cryptographically random 256-bit capability token embedded in a shareable URL. Treat possession of that URL as access; this is transitional link-based authentication, not mutual device pairing or authenticated TLS.
-- Authenticate WebSocket sessions with the high-entropy URL token. LAN HTTP remains a transitional limitation: use a private VPN and never expose the port publicly. The native pairing flow must replace link possession with mutual device identity and authenticated TLS.
+- The six-digit PIN and access token are removed. The target is reached directly at `http://<target-ip>:8080/`; the WebSocket endpoint is `/ws` with no credential query parameter. This mode has no authentication and no transport encryption, so only use it on a trusted LAN or private VPN.
+- The current IP-only mode intentionally does not authenticate WebSocket sessions. Do not expose port 8080 publicly. A future secure mode would require explicit mutual pairing and authenticated TLS, but that is not part of this IP-only configuration.
 - Show the connected peer identity, active role, transport state (network/HID), and a visible Stop/Disconnect action.
 - Revoke session credentials on unpair. Rate-limit pairing attempts and reject replayed/expired pairing challenges.
 - Ask the target user for MediaProjection consent using the Android system prompt. Consent is not transferable between devices or across reboot.
@@ -57,7 +57,7 @@ The role is a runtime choice, not a build flavor and not a permanent Motorola/LG
 - Add capability negotiation so older builds can still use the current browser protocol.
 
 ### Phase B — phone-to-phone network control
-- Add secure peer pairing and device discovery for LAN.
+- Add optional secure peer pairing and device discovery for LAN.
 - Add a native controller screen with a peer list, connect/disconnect, live video surface, and touch/keyboard controls.
 - Reuse the existing H.264 capture pipeline and input command semantics; version the binary video config header rather than silently changing it for legacy clients.
 - Preserve browser access as a separate client type.
