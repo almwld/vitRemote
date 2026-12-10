@@ -21,7 +21,7 @@ import java.util.zip.GZIPOutputStream
  */
 class WebServer(
     private val port: Int,
-    private val pin: String,
+    private val accessToken: String,
     indexHtml: ByteArray,
     private val listener: Listener,
 ) {
@@ -62,7 +62,7 @@ class WebServer(
         if (window != null && window.failures >= maxAuthFailures) return@synchronized 2
 
         val candidate = supplied.orEmpty().toByteArray(Charsets.UTF_8)
-        val expected = pin.toByteArray(Charsets.UTF_8)
+        val expected = accessToken.toByteArray(Charsets.UTF_8)
         if (MessageDigest.isEqual(candidate, expected)) {
             authWindows.remove(address)
             return@synchronized 0
@@ -173,10 +173,10 @@ class WebServer(
             val key = headers["sec-websocket-key"]
 
             if (path == "/ws" && key != null) {
-                val k = query.split('&').firstOrNull { it.startsWith("k=") }?.substring(2)
+                val k = query.split('&').firstOrNull { it.startsWith("t=") }?.substring(2)
                 when (authenticate(s.inetAddress?.hostAddress ?: "?", k)) {
                     1 -> {
-                        respond(out, "401 Unauthorized", "text/plain", "Wrong PIN".toByteArray())
+                        respond(out, "401 Unauthorized", "text/plain", "Unauthorized".toByteArray())
                         return s.close()
                     }
                     2 -> {
