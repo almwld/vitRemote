@@ -49,7 +49,7 @@ class ControllerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        findViewById<WebView?>(R.id.controllerWeb)?.apply {
+        findViewById<WebView>(R.id.controllerWeb).apply {
             stopLoading(); loadUrl("about:blank"); clearHistory(); removeAllViews(); destroy()
         }
         super.onDestroy()
