@@ -76,7 +76,6 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
  <div class="panel">
   <div class="head"><span class="ms" style="color:var(--primary)">cast</span><h1>vitRemote</h1><span class="chip"><i id="dot"></i><span id="stt">Offline</span></span></div>
   <div class="seg" id="seg"><button data-q="auto"><span class="ms">check</span>Auto</button><button data-q="low"><span class="ms">check</span>Low</button><button data-q="med"><span class="ms">check</span>Medium</button><button data-q="high"><span class="ms">check</span>High</button></div>
-  <a id="fast" class="kb" style="display:none;text-decoration:none;color:var(--primary)"><span class="ms">bolt</span><span>Switch to low-latency mode (HTTPS)</span></a>
   <div class="kb" id="kb"><span class="ms">keyboard</span><span>Type anywhere to send text</span></div>
   <div class="card" id="info"></div>
  </div>
@@ -87,7 +86,6 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
 const $=id=>document.getElementById(id);
 const vid=$('vid'),img=$('img'),scr=$('scr'),cv=$('cv'),cx=cv.getContext('2d');
 let ws,retry=0,timer,reconnectTimer,stableTimer,lastServerAt=0,connecting=false,info={},q=localStorage.q||'auto',sent='',frames=0,bytes=0,lastJpg=null;
-const accessToken=new URLSearchParams(location.search).get('t')||'';
 const snack=m=>{const s=$('snack');s.textContent=m;s.classList.add('show');clearTimeout(s._h);s._h=setTimeout(()=>s.classList.remove('show'),2500)};
 const send=m=>{if(ws&&ws.readyState==1)ws.send(m)};
 const a=x=>send('a:'+x);
@@ -219,7 +217,7 @@ function onJpeg(d){
 
 /* ================= Connection ================= */
 function scheduleReconnect(){
- if(!accessToken||reconnectTimer||!navigator.onLine)return;
+ if(reconnectTimer||!navigator.onLine)return;
  const base=Math.min(30000,1000*Math.pow(2,Math.min(retry,5)));
  const delay=Math.round(base*(0.8+Math.random()*0.4));
  retry++;
@@ -227,9 +225,9 @@ function scheduleReconnect(){
  reconnectTimer=setTimeout(()=>{reconnectTimer=null;connect()},delay);
 }
 function connect(){
- if(!accessToken||connecting||(ws&&[WebSocket.CONNECTING,WebSocket.OPEN].includes(ws.readyState)))return;
+ if(connecting||(ws&&[WebSocket.CONNECTING,WebSocket.OPEN].includes(ws.readyState)))return;
  connecting=true;
- const socket=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/ws?t=${encodeURIComponent(accessToken)}`);
+ const socket=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/ws`);
  ws=socket;socket.binaryType='arraybuffer';
  socket.onopen=()=>{
   if(ws!==socket){socket.close();return}
@@ -363,8 +361,7 @@ function showInfo(d){
  ].join('');
  stream();
 }
-if(!window.VideoDecoder&&location.protocol=='http:'){const f=$('fast');f.href='https://'+location.hostname+':'+((+location.port||80)+1)+'/';f.style.display='flex';f.title='Accept the certificate warning once: enables WebCodecs, the lowest-latency video decoder'}
-if(accessToken)connect();else $('phTxt').textContent='Open the secure link shared by the target phone';
+connect();
 </script>
 </body>
 </html>
