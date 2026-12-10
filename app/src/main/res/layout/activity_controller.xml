@@ -8,7 +8,7 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Connect to a trusted target phone"
+        android:text="Connect to target phone by IP"
         android:textAppearance="?attr/textAppearanceTitleLarge"
         android:paddingBottom="8dp" />
 
@@ -22,7 +22,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:hint="Paste secure access link"
+            android:hint="Target IPv4 address (e.g. 192.168.100.100)"
             android:inputType="textUri"
             android:imeOptions="actionGo"
             android:maxLines="1"
