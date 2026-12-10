@@ -96,7 +96,13 @@ class WebServer(
         Thread({
             while (!ss.isClosed) {
                 val s = try { ss.accept() } catch (_: Exception) { break }
-                Thread({ handle(s) }, "vit-conn").apply { isDaemon = true }.start()
+                if (!connectionSlots.tryAcquire()) {
+                    try { s.close() } catch (_: Exception) {}
+                    continue
+                }
+                Thread({
+                    try { handle(s) } finally { connectionSlots.release() }
+                }, "vit-conn").apply { isDaemon = true }.start()
             }
         }, "vit-accept").apply { isDaemon = true }.start()
     }
