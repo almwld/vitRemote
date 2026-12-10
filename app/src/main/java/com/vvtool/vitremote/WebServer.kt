@@ -10,6 +10,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
 import java.util.LinkedHashMap
+import java.util.concurrent.Semaphore
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.GZIPOutputStream
 
@@ -42,6 +43,8 @@ class WebServer(
     private data class AuthWindow(val startedAtMs: Long, var failures: Int)
     private val authLock = Any()
     private val authWindows = LinkedHashMap<String, AuthWindow>()
+    // Bound connection-handler threads and unauthenticated socket pressure.
+    private val connectionSlots = Semaphore(16)
     private val authWindowMs = 60_000L
     private val maxAuthFailures = 5
     private val maxAuthEntries = 128
