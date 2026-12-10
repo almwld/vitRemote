@@ -11,6 +11,9 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -36,7 +39,7 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var alive = false
     @Volatile private var surface: Surface? = null
     private val writeLock = Any()
-    private var frameIndex = 0L
+    private val remoteControlReceiver = object : BroadcastReceiver() {\n        override fun onReceive(context: android.content.Context?, intent: Intent?) {\n            val command = intent?.getStringExtra("command") ?: return\n            if (command == "ui:close") { finish(); return }\n            if (command == "ui:fullscreen") {\n                window.decorView.systemUiVisibility = if (window.decorView.systemUiVisibility == 0)\n                    (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY) else 0\n            } else sendText(command)\n        }\n    }\n    private var frameIndex = 0L
     private var displayOnly = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,7 +47,8 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         displayOnly = intent.getStringExtra("url")?.contains("layout=display") == true
         buildUi()
         surfaceView.holder.addCallback(this)
-    }
+        val filter = IntentFilter(ControllerActivity.ACTION_REMOTE_CONTROL)
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(remoteControlReceiver, filter, RECEIVER_NOT_EXPORTED)\n        else @Suppress("DEPRECATION") registerReceiver(remoteControlReceiver, filter)\n    }
 
     private fun buildUi() {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(8, 16, 22)) }
@@ -289,5 +293,4 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         decoder = null
     }
 
-    override fun onDestroy() { closeConnection(); super.onDestroy() }
-}
+    override fun onDestroy() {\n        try { unregisterReceiver(remoteControlReceiver) } catch (_: Exception) {}\n        closeConnection(); super.onDestroy()\n    }\n}
