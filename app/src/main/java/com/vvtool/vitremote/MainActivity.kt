@@ -1,8 +1,10 @@
 package com.vvtool.vitremote
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.content.pm.PackageManager
 import android.app.ActivityManager
-import android.app.ActivityOptions
 import android.app.admin.DevicePolicyManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -10,7 +12,6 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.drawable.GradientDrawable
-import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -22,7 +23,6 @@ import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -46,13 +46,6 @@ class MainActivity : AppCompatActivity() {
     private val admin by lazy { ComponentName(this, AdminReceiver::class.java) }
     private val dpm by lazy { getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager }
     private lateinit var info: LinearLayout
-    private lateinit var btnControllerSecondScreen: MaterialButton
-    private val displayManager by lazy { getSystemService(DISPLAY_SERVICE) as DisplayManager }
-    private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(displayId: Int) { refreshSecondScreenButton() }
-        override fun onDisplayRemoved(displayId: Int) { refreshSecondScreenButton() }
-        override fun onDisplayChanged(displayId: Int) { refreshSecondScreenButton() }
-    }
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { refresh(); ui.postDelayed(this, 2000) }
@@ -72,10 +65,7 @@ class MainActivity : AppCompatActivity() {
 
         info = findViewById(R.id.info)
         findViewById<MaterialButton>(R.id.btnController).setOnClickListener { startActivity(Intent(this, ControllerActivity::class.java)) }
-        btnControllerSecondScreen = findViewById(R.id.btnControllerSecondScreen)
-        btnControllerSecondScreen.setOnClickListener { openControllerOnSecondaryDisplay() }
-        displayManager.registerDisplayListener(displayListener, ui)
-        refreshSecondScreenButton()
+        findViewById<MaterialButton>(R.id.btnBluetoothServer).setOnClickListener { toggleBluetoothServer() }
 
         btnA11y = findViewById(R.id.btnA11y)
         btnA11y.setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
@@ -113,41 +103,31 @@ class MainActivity : AppCompatActivity() {
 
     }
 
-    override fun onResume() { super.onResume(); refreshSecondScreenButton(); ui.post(tick) }
+    override fun onResume() { super.onResume(); ui.post(tick) }
     override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
 
     override fun onDestroy() {
-        displayManager.unregisterDisplayListener(displayListener)
         super.onDestroy()
     }
 
-    private fun secondaryDisplay(): Display? {
-        if (Build.VERSION.SDK_INT < 26) return null
-        return displayManager.displays.firstOrNull {
-            it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON
-        }
-    }
-
-    private fun refreshSecondScreenButton() {
-        if (!::btnControllerSecondScreen.isInitialized) return
-        val display = secondaryDisplay()
-        btnControllerSecondScreen.visibility = if (display != null) View.VISIBLE else View.GONE
-        btnControllerSecondScreen.text = display?.let { "Open controller on ${it.name}" } ?: "Second screen unavailable"
-    }
-
-    private fun openControllerOnSecondaryDisplay() {
-        val display = secondaryDisplay()
-        if (display == null) {
-            Toast.makeText(this, "No active secondary display detected", Toast.LENGTH_LONG).show()
-            refreshSecondScreenButton()
+    private fun toggleBluetoothServer() {
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 4103)
             return
         }
-        try {
-            val options = ActivityOptions.makeBasic().setLaunchDisplayId(display.displayId)
-            startActivity(Intent(this, ControllerActivity::class.java), options.toBundle())
-        } catch (e: Exception) {
-            Toast.makeText(this, "Could not open controller on second screen: ${e.message}", Toast.LENGTH_LONG).show()
+        if (BluetoothTunnelService.runningMode == "server") {
+            stopService(Intent(this, BluetoothTunnelService::class.java))
+            Toast.makeText(this, "Bluetooth receiver stopped", Toast.LENGTH_SHORT).show()
+        } else {
+            BluetoothTunnelService.startServer(this)
+            Toast.makeText(this, "Bluetooth receiver starting", Toast.LENGTH_LONG).show()
         }
+    }
+
+    @Deprecated("Legacy runtime permission callback")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 4103 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) BluetoothTunnelService.startServer(this)
     }
 
     private fun restart() {
