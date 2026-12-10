@@ -102,7 +102,7 @@ window.vitRemoteToggleFullscreen=()=>{
  document.body.classList.toggle('fullscreen');
  $('expandBtn').textContent=document.body.classList.contains('fullscreen')?'×':'⛶';
 };
-function toggleFullscreen(){window.vitRemoteToggleFullscreen()}
+function toggleFullscreen(){window.vitRemoteToggleFullscreen()}\n$('expandBtn').addEventListener('pointerdown',e=>e.stopPropagation());\n$('expandBtn').addEventListener('click',e=>e.stopPropagation());
 if(new URLSearchParams(location.search).get('layout')==='display')document.body.classList.add('display-only');\nwindow.vitRemoteSend=send;\nwindow.vitRemoteToggleFullscreen=()=>{document.body.classList.toggle('fullscreen');$('expandBtn').textContent=document.body.classList.contains('fullscreen')?'×':'⛶'};\nfunction toggleFullscreen(){window.vitRemoteToggleFullscreen()}\nif(new URLSearchParams(location.search).get('layout')==='display')document.body.classList.add('display-only');
 
 /* ================= Minimal H.264 -> fragmented MP4 muxer for MSE ================= */
