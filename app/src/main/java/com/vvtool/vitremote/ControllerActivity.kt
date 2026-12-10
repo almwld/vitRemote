@@ -179,7 +179,7 @@ class ControllerActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    private fun openIpTarget() {
+    private fun launchNativeViewer(url: String) {\n        val prepared = prepareDisplayUrl(url)\n        startActivity(Intent(this, NativeRemoteViewerActivity::class.java).putExtra("url", prepared))\n    }\n\n    private fun openIpTarget() {
         val host = address.text.toString().trim()
         val octets = host.split('.')
         val valid = octets.size == 4 && octets.all { val n = it.toIntOrNull(); n != null && n in 0..255 && it == n.toString() }
@@ -187,7 +187,7 @@ class ControllerActivity : AppCompatActivity() {
         if (host.startsWith("127.") || host in Prefs.localIps()) {
             Toast.makeText(this, "This is this phone's own IP address", Toast.LENGTH_LONG).show(); return
         }
-        web.loadUrl(prepareDisplayUrl("http://" + host + ":8080/"))
+        launchNativeViewer("http://" + host + ":8080/")
     }
 
     private fun choosePairedBluetoothTarget() {
@@ -210,7 +210,7 @@ class ControllerActivity : AppCompatActivity() {
         val labels = devices.map { (it.name ?: "Bluetooth device") + " · " + it.address }.toTypedArray()
         AlertDialog.Builder(this).setTitle("Choose paired target phone").setItems(labels) { _, which ->
             BluetoothTunnelService.startClient(this, devices[which].address)
-            ui.postDelayed({ web.loadUrl(prepareDisplayUrl("http://127.0.0.1:" + BluetoothTunnelService.LOCAL_PORT + "/")) }, 1200)
+            ui.postDelayed({ launchNativeViewer("http://127.0.0.1:" + BluetoothTunnelService.LOCAL_PORT + "/") }, 1200)
         }.setNegativeButton("Cancel", null).show()
     }
 
