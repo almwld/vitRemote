@@ -37,6 +37,7 @@ import androidx.appcompat.app.AppCompatActivity
 class ControllerActivity : AppCompatActivity() {
     companion object {
         const val ACTION_REMOTE_CONTROL = "com.vvtool.vitremote.REMOTE_CONTROL"
+        const val ACTION_VIEWER_CONTROL = "com.vvtool.vitremote.VIEWER_CONTROL"
         private const val REQ_BT = 4102
         private const val REQ_CAMERA = 4105
     }
@@ -49,7 +50,7 @@ class ControllerActivity : AppCompatActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val command = intent?.getStringExtra("command") ?: return
             if (command == "ui:close") { finish(); return }
-            sendBroadcast(Intent(ACTION_REMOTE_CONTROL).setPackage(packageName).putExtra("command", command))
+            sendBroadcast(Intent(ACTION_VIEWER_CONTROL).setPackage(packageName).putExtra("command", command))
         }
     }
 
