@@ -32,8 +32,16 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install compile SDK 37 preview
-        run: sdkmanager --channel=3 "platforms;android-37" "build-tools;37.0.0"
+      - name: Install Android 17 SDK platform
+        run: |
+          sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          test -d "$ANDROID_HOME/platforms/android-37.0"
+          # SDK Manager publishes API 37.0 under this directory, while AGP
+          # resolves compileSdk 37 using the legacy android-37 directory name.
+          if [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
+            ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
+          fi
+          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
