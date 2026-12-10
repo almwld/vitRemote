@@ -70,6 +70,7 @@ class ControllerActivity : AppCompatActivity() {
     }
 
     private fun prepareDisplayUrl(url: String): String {
+        if (Build.VERSION.SDK_INT < 26) return url
         val dm = getSystemService(DISPLAY_SERVICE) as DisplayManager
         val display = dm.displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON }
         if (display == null) return url
