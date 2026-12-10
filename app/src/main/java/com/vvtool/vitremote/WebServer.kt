@@ -9,6 +9,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
+import java.util.LinkedHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.GZIPOutputStream
 
@@ -132,7 +133,7 @@ class WebServer(
                         return s.close()
                     }
                     2 -> {
-                        out.write("HTTP/1.1 429 Too Many Requests\\r\\nRetry-After: 60\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n".toByteArray())
+                        out.write("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
                         out.flush()
                         return s.close()
                     }
