@@ -2,6 +2,7 @@ package com.vvtool.vitremote
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.content.pm.PackageManager
 import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
