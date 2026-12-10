@@ -149,6 +149,10 @@ class BluetoothTunnelService : Service() {
         try { a.join(); b.join() } catch (_: InterruptedException) { Thread.currentThread().interrupt(); finish() }
     }
 
+    private fun copy(from: Socket, to: Socket) {
+        try { from.getInputStream().copyTo(to.getOutputStream()); to.shutdownOutput() } catch (_: Exception) {}
+    }
+
     private fun bridgeStreams(left: java.net.Socket, right: java.net.Socket) {
         try {
             val a = Thread({ copy(left, right) }, "vit-bt-up")
