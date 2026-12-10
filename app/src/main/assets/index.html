@@ -50,6 +50,14 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
 .kb.on{color:var(--primary)}
 #stat{font-size:11px;color:var(--var);height:14px;white-space:nowrap}
 @media (max-width:760px){.panel{display:none}.app{padding:12px}}
+#scr .screen-expand{position:absolute;top:8px;right:8px;z-index:8;width:42px;height:42px;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px}
+body.fullscreen .app{display:block;padding:0}
+body.fullscreen .phone,body.display-only .phone{display:block;width:100vw;height:100dvh}
+body.fullscreen .col,body.display-only .col{display:block;width:100%;height:100%}
+body.fullscreen #scr,body.display-only #scr{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;aspect-ratio:auto!important;border-radius:0;z-index:20}
+body.fullscreen .nav,body.fullscreen .side,body.fullscreen .panel,body.fullscreen #stat,
+body.display-only .nav,body.display-only .side,body.display-only .panel,body.display-only #stat{display:none!important}
+body.display-only .app{display:block;padding:0}
 #snack{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);background:var(--on);color:var(--bg);padding:12px 16px;border-radius:6px;opacity:0;transition:.2s;pointer-events:none;z-index:10}
 #snack.show{opacity:1;transform:translate(-50%,0)}
 </style>
@@ -58,7 +66,7 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
 <div class="app">
  <div class="phone">
   <div class="col">
-   <div id="scr"><video id="vid" muted playsinline></video><canvas id="cv"></canvas><img id="img" alt=""><div id="ph"><span class="ms">screen_share</span><span id="phTxt">Connecting…</span></div></div>
+   <div id="scr"><button class="screen-expand" id="expandBtn" title="Expand / fit screen" onclick="toggleFullscreen()">⛶</button><video id="vid" muted playsinline></video><canvas id="cv"></canvas><img id="img" alt=""><div id="ph"><span class="ms">screen_share</span><span id="phTxt">Connecting…</span></div></div>
    <div class="nav">
     <button class="ib" title="Back (Esc)" onclick="a('back')"><span class="ms">arrow_back_ios_new</span></button>
     <button class="ib" title="Home" onclick="a('home')"><span class="ms">radio_button_unchecked</span></button>
@@ -88,7 +96,7 @@ const vid=$('vid'),img=$('img'),scr=$('scr'),cv=$('cv'),cx=cv.getContext('2d');
 let ws,retry=0,timer,reconnectTimer,stableTimer,lastServerAt=0,connecting=false,info={},q=localStorage.q||'auto',sent='',frames=0,bytes=0,lastJpg=null;
 const snack=m=>{const s=$('snack');s.textContent=m;s.classList.add('show');clearTimeout(s._h);s._h=setTimeout(()=>s.classList.remove('show'),2500)};
 const send=m=>{if(ws&&ws.readyState==1)ws.send(m)};
-const a=x=>send('a:'+x);
+const a=x=>send('a:'+x);\nwindow.vitRemoteSend=send;\nwindow.vitRemoteToggleFullscreen=()=>{document.body.classList.toggle('fullscreen');$('expandBtn').textContent=document.body.classList.contains('fullscreen')?'×':'⛶'};\nfunction toggleFullscreen(){window.vitRemoteToggleFullscreen()}\nif(new URLSearchParams(location.search).get('layout')==='display')document.body.classList.add('display-only');
 
 /* ================= Minimal H.264 -> fragmented MP4 muxer for MSE ================= */
 const U=a=>new Uint8Array(a),u32=n=>[n>>>24&255,n>>>16&255,n>>>8&255,n&255],str=s=>[...s].map(c=>c.charCodeAt(0)),Z=n=>new Array(n).fill(0);
@@ -324,7 +332,7 @@ for(const[id,cmd]of[['vu','v:up'],['vd','v:down']]){const b=$(id);let t;
  b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);send(cmd);t=setTimeout(function r(){send(cmd);t=setTimeout(r,150)},450)};
  b.onpointerup=b.onpointercancel=()=>clearTimeout(t)}
 document.addEventListener('keydown',e=>{
- if($('login').style.display!='none'||e.ctrlKey||e.metaKey||e.altKey)return;
+ const login=$('login');if((login&&login.style.display!='none')||e.ctrlKey||e.metaKey||e.altKey)return;
  let m=null;
  if(e.key=='Escape')m='a:back';else if(e.key=='Backspace')m='b';else if(e.key=='Enter')m='e';else if(e.key.length==1)m='x:'+e.key;
  if(m){e.preventDefault();send(m);flash()}});
