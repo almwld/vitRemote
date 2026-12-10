@@ -96,7 +96,14 @@ const vid=$('vid'),img=$('img'),scr=$('scr'),cv=$('cv'),cx=cv.getContext('2d');
 let ws,retry=0,timer,reconnectTimer,stableTimer,lastServerAt=0,connecting=false,info={},q=localStorage.q||'auto',sent='',frames=0,bytes=0,lastJpg=null;
 const snack=m=>{const s=$('snack');s.textContent=m;s.classList.add('show');clearTimeout(s._h);s._h=setTimeout(()=>s.classList.remove('show'),2500)};
 const send=m=>{if(ws&&ws.readyState==1)ws.send(m)};
-const a=x=>send('a:'+x);\nwindow.vitRemoteSend=send;\nwindow.vitRemoteToggleFullscreen=()=>{document.body.classList.toggle('fullscreen');$('expandBtn').textContent=document.body.classList.contains('fullscreen')?'×':'⛶'};\nfunction toggleFullscreen(){window.vitRemoteToggleFullscreen()}\nif(new URLSearchParams(location.search).get('layout')==='display')document.body.classList.add('display-only');
+const a=x=>send('a:'+x);
+window.vitRemoteSend=send;
+window.vitRemoteToggleFullscreen=()=>{
+ document.body.classList.toggle('fullscreen');
+ $('expandBtn').textContent=document.body.classList.contains('fullscreen')?'×':'⛶';
+};
+function toggleFullscreen(){window.vitRemoteToggleFullscreen()}
+if(new URLSearchParams(location.search).get('layout')==='display')document.body.classList.add('display-only');\nwindow.vitRemoteSend=send;\nwindow.vitRemoteToggleFullscreen=()=>{document.body.classList.toggle('fullscreen');$('expandBtn').textContent=document.body.classList.contains('fullscreen')?'×':'⛶'};\nfunction toggleFullscreen(){window.vitRemoteToggleFullscreen()}\nif(new URLSearchParams(location.search).get('layout')==='display')document.body.classList.add('display-only');
 
 /* ================= Minimal H.264 -> fragmented MP4 muxer for MSE ================= */
 const U=a=>new Uint8Array(a),u32=n=>[n>>>24&255,n>>>16&255,n>>>8&255,n&255],str=s=>[...s].map(c=>c.charCodeAt(0)),Z=n=>new Array(n).fill(0);
@@ -285,11 +292,11 @@ function setSt(on){
  else $('phTxt').textContent='Starting stream…';
 }
 /* ================= Quality ================= */
-const Q={low:[480,1000,60],med:[720,2500,60],high:[1080,5000,60]};
+const Q=location.port=='8081'?{low:[360,500,15],med:[480,800,20],high:[720,1200,24]}:{low:[480,1000,60],med:[720,2500,60],high:[1080,5000,60]};
 function stream(){
  let p;
  if(document.hidden)p=[0,0,0];
- else if(q=='auto')p=[480,1500,60]; // latency first: smallest frames encode/decode fastest
+ else if(q=='auto')p=location.port=='8081'?[360,600,20]:[480,1500,60]; // latency first: smallest frames encode/decode fastest
  else p=Q[q];
  const s='V:'+p.join(',');if(s!=sent){sent=s;send(s)}
 }
