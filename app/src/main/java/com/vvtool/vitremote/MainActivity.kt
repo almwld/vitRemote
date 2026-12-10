@@ -114,6 +114,15 @@ class MainActivity : AppCompatActivity() {
             requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 4103)
             return
         }
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        if (adapter == null) {
+            Toast.makeText(this, "Bluetooth is unavailable on this phone", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!adapter.isEnabled) {
+            startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 4104)
+            return
+        }
         if (BluetoothTunnelService.runningMode == "server") {
             stopService(Intent(this, BluetoothTunnelService::class.java))
             Toast.makeText(this, "Bluetooth receiver stopped", Toast.LENGTH_SHORT).show()
@@ -121,6 +130,12 @@ class MainActivity : AppCompatActivity() {
             BluetoothTunnelService.startServer(this)
             Toast.makeText(this, "Bluetooth receiver starting", Toast.LENGTH_LONG).show()
         }
+    }
+
+    @Deprecated("Legacy Bluetooth enable result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 4104 && resultCode == RESULT_OK) BluetoothTunnelService.startServer(this)
     }
 
     @Deprecated("Legacy runtime permission callback")
