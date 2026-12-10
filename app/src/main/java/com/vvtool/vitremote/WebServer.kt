@@ -100,9 +100,15 @@ class WebServer(
                     try { s.close() } catch (_: Exception) {}
                     continue
                 }
-                Thread({
+                val worker = Thread({
                     try { handle(s) } finally { connectionSlots.release() }
-                }, "vit-conn").apply { isDaemon = true }.start()
+                }, "vit-conn").apply { isDaemon = true }
+                try {
+                    worker.start()
+                } catch (_: Exception) {
+                    try { s.close() } catch (_: Exception) {}
+                    connectionSlots.release()
+                }
             }
         }, "vit-accept").apply { isDaemon = true }.start()
     }
@@ -205,27 +211,76 @@ class WebServer(
         val mask = ByteArray(4)
         while (true) {
             readFully(inp, hdr, 2)
-            val op = hdr[0].toInt() and 0x0F
-            val masked = hdr[1].toInt() and 0x80 != 0
-            var len = (hdr[1].toInt() and 0x7F).toLong()
-            if (len == 126L) {
-                readFully(inp, hdr, 2)
-                len = ((hdr[0].toInt() and 0xFF) shl 8 or (hdr[1].toInt() and 0xFF)).toLong()
-            } else if (len == 127L) {
-                readFully(inp, hdr, 8)
-                len = 0; for (i in 0 until 8) len = (len shl 8) or (hdr[i].toLong() and 0xFF)
+            val first = hdr[0].toInt() and 0xFF
+            val second = hdr[1].toInt() and 0xFF
+            val fin = first and 0x80 != 0
+            val reserved = first and 0x70
+            val op = first and 0x0F
+            val masked = second and 0x80 != 0
+            if (reserved != 0 || !masked) return protocolClose(c, 1002)
+
+            // This server handles complete messages only; reject fragmented frames.
+            if (!fin || op == 0x0) return protocolClose(c, 1002)
+            if (op !in setOf(0x1, 0x2, 0x8, 0x9, 0xA)) return protocolClose(c, 1002)
+
+            val control = op >= 0x8
+            var len = (second and 0x7F).toLong()
+            when (len) {
+                126L -> {
+                    readFully(inp, hdr, 2)
+                    len = (((hdr[0].toInt() and 0xFF) shl 8) or (hdr[1].toInt() and 0xFF)).toLong()
+                    if (len < 126L) return protocolClose(c, 1002) // non-minimal encoding
+                }
+                127L -> {
+                    readFully(inp, hdr, 8)
+                    if (hdr[0].toInt() and 0x80 != 0) return protocolClose(c, 1002)
+                    len = 0L
+                    for (i in 0 until 8) {
+                        val part = hdr[i].toLong() and 0xFFL
+                        if (len > (Long.MAX_VALUE - part) / 256L) return protocolClose(c, 1002)
+                        len = len * 256L + part
+                    }
+                    if (len < 65536L) return protocolClose(c, 1002)
+                }
             }
-            if (len > 1_000_000) return
-            if (masked) readFully(inp, mask, 4)
+
+            if ((control && (!fin || len > 125L)) || len > 1_000_000L) {
+                return protocolClose(c, if (control) 1002 else 1009)
+            }
+            readFully(inp, mask, 4)
             val data = ByteArray(len.toInt())
             readFully(inp, data, data.size)
-            if (masked) for (i in data.indices) data[i] = (data[i].toInt() xor mask[i and 3].toInt()).toByte()
+            for (i in data.indices) {
+                data[i] = (data[i].toInt() xor (mask[i and 3].toInt() and 0xFF)).toByte()
+            }
+
             when (op) {
-                0x1 -> listener.onText(c, String(data, Charsets.UTF_8))
-                0x8 -> { c.sendFrame(0x8, ByteArray(0)); return }
+                0x1 -> {
+                    val message = try {
+                        Charsets.UTF_8.newDecoder()
+                            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                            .decode(java.nio.ByteBuffer.wrap(data)).toString()
+                    } catch (_: java.nio.charset.CharacterCodingException) {
+                        return protocolClose(c, 1007)
+                    }
+                    listener.onText(c, message)
+                }
+                0x2 -> Unit // Binary client messages are not used by the current control protocol.
+                0x8 -> {
+                    if (data.size == 1) return protocolClose(c, 1002)
+                    c.sendFrame(0x8, data)
+                    return
+                }
                 0x9 -> c.sendFrame(0xA, data)
+                0xA -> Unit
             }
         }
+    }
+
+    private fun protocolClose(c: Client, status: Int) {
+        val payload = byteArrayOf((status shr 8).toByte(), status.toByte())
+        c.sendFrame(0x8, payload)
     }
 
     private fun readFully(inp: InputStream, b: ByteArray, n: Int) {
