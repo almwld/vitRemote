@@ -50,26 +50,11 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
 .kb.on{color:var(--primary)}
 #stat{font-size:11px;color:var(--var);height:14px;white-space:nowrap}
 @media (max-width:760px){.panel{display:none}.app{padding:12px}}
-#login{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:9}
-.dialog{background:var(--s2);border-radius:28px;padding:24px;width:min(320px,90vw);text-align:center}
-.dialog h2{font-size:22px;font-weight:400;margin:10px 0 18px}
-.dialog input{width:100%;height:52px;border:1px solid var(--outline);border-radius:12px;background:none;color:inherit;font:inherit;font-size:22px;letter-spacing:.4em;text-align:center;outline:0}
-.dialog input:focus{border:2px solid var(--primary)}
-#lerr{color:var(--error);font-size:12px;min-height:18px;margin:6px 0}
-.filled{background:var(--primary);color:var(--on-primary);height:40px;border-radius:20px;padding:0 24px;font-weight:500;width:100%}
 #snack{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);background:var(--on);color:var(--bg);padding:12px 16px;border-radius:6px;opacity:0;transition:.2s;pointer-events:none;z-index:10}
 #snack.show{opacity:1;transform:translate(-50%,0)}
 </style>
 </head>
 <body>
-<div id="login"><div class="dialog">
- <span class="ms" style="color:var(--primary);font-size:32px">lock</span>
- <h2>Enter PIN</h2>
- <input id="pin" type="password" inputmode="numeric" maxlength="6" autofocus>
- <div id="lerr"></div>
- <button class="filled" onclick="login()">Connect</button>
-</div></div>
-
 <div class="app">
  <div class="phone">
   <div class="col">
@@ -102,6 +87,7 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
 const $=id=>document.getElementById(id);
 const vid=$('vid'),img=$('img'),scr=$('scr'),cv=$('cv'),cx=cv.getContext('2d');
 let ws,retry=0,timer,reconnectTimer,stableTimer,lastServerAt=0,connecting=false,info={},q=localStorage.q||'auto',sent='',frames=0,bytes=0,lastJpg=null;
+const accessToken=new URLSearchParams(location.search).get('t')||'';
 const snack=m=>{const s=$('snack');s.textContent=m;s.classList.add('show');clearTimeout(s._h);s._h=setTimeout(()=>s.classList.remove('show'),2500)};
 const send=m=>{if(ws&&ws.readyState==1)ws.send(m)};
 const a=x=>send('a:'+x);
@@ -232,17 +218,8 @@ function onJpeg(d){
 }
 
 /* ================= Connection ================= */
-function login(){
- const p=$('pin').value.trim();
- if(!p)return;
- localStorage.pin=p;retry=0;
- clearTimeout(reconnectTimer);
- connect();
-}
-$('pin').addEventListener('keydown',e=>{e.stopPropagation();if(e.key=='Enter')login()});
-
 function scheduleReconnect(){
- if(!localStorage.pin||reconnectTimer||!navigator.onLine)return;
+ if(!accessToken||reconnectTimer||!navigator.onLine)return;
  const base=Math.min(30000,1000*Math.pow(2,Math.min(retry,5)));
  const delay=Math.round(base*(0.8+Math.random()*0.4));
  retry++;
@@ -250,10 +227,9 @@ function scheduleReconnect(){
  reconnectTimer=setTimeout(()=>{reconnectTimer=null;connect()},delay);
 }
 function connect(){
- const pin=localStorage.pin;
- if(!pin||connecting||(ws&&[WebSocket.CONNECTING,WebSocket.OPEN].includes(ws.readyState)))return;
+ if(!accessToken||connecting||(ws&&[WebSocket.CONNECTING,WebSocket.OPEN].includes(ws.readyState)))return;
  connecting=true;
- const socket=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/ws?k=${encodeURIComponent(pin)}`);
+ const socket=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/ws?t=${encodeURIComponent(accessToken)}`);
  ws=socket;socket.binaryType='arraybuffer';
  socket.onopen=()=>{
   if(ws!==socket){socket.close();return}
@@ -388,7 +364,7 @@ function showInfo(d){
  stream();
 }
 if(!window.VideoDecoder&&location.protocol=='http:'){const f=$('fast');f.href='https://'+location.hostname+':'+((+location.port||80)+1)+'/';f.style.display='flex';f.title='Accept the certificate warning once: enables WebCodecs, the lowest-latency video decoder'}
-if(localStorage.pin)connect();
+if(accessToken)connect();else $('phTxt').textContent='Open the secure link shared by the target phone';
 </script>
 </body>
 </html>
