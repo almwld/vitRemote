@@ -101,7 +101,7 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
 <script>
 const $=id=>document.getElementById(id);
 const vid=$('vid'),img=$('img'),scr=$('scr'),cv=$('cv'),cx=cv.getContext('2d');
-let ws,retry=0,timer,info={},q=localStorage.q||'auto',sent='',frames=0,bytes=0,lastJpg=null;
+let ws,retry=0,timer,reconnectTimer,stableTimer,lastServerAt=0,connecting=false,info={},q=localStorage.q||'auto',sent='',frames=0,bytes=0,lastJpg=null;
 const snack=m=>{const s=$('snack');s.textContent=m;s.classList.add('show');clearTimeout(s._h);s._h=setTimeout(()=>s.classList.remove('show'),2500)};
 const send=m=>{if(ws&&ws.readyState==1)ws.send(m)};
 const a=x=>send('a:'+x);
@@ -212,28 +212,76 @@ function onJpeg(d){
 }
 
 /* ================= Connection ================= */
-function login(){const p=$('pin').value.trim();if(!p)return;localStorage.pin=p;retry=0;connect()}
+function login(){
+ const p=$('pin').value.trim();
+ if(!p)return;
+ localStorage.pin=p;retry=0;
+ clearTimeout(reconnectTimer);
+ connect();
+}
 $('pin').addEventListener('keydown',e=>{e.stopPropagation();if(e.key=='Enter')login()});
+
+function scheduleReconnect(){
+ if(!localStorage.pin||reconnectTimer||document.hidden&&navigator.onLine===false)return;
+ const base=Math.min(30000,1000*Math.pow(2,Math.min(retry,5)));
+ const delay=Math.round(base*(0.8+Math.random()*0.4));
+ retry++;
+ setSt(0);
+ reconnectTimer=setTimeout(()=>{reconnectTimer=null;connect()},delay);
+}
 function connect(){
- const pin=localStorage.pin;if(!pin)return;
- ws=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/ws?k=${encodeURIComponent(pin)}`);
- ws.binaryType='arraybuffer';let opened=false;
- ws.onopen=()=>{opened=true;retry=0;$('login').style.display='none';setSt(1);sent='';stream();
-  clearInterval(timer);timer=setInterval(()=>{if(!document.hidden)send('i')},4000)};
- ws.onclose=()=>{setSt(0);clearInterval(timer);
-  if(!opened&&retry==0){$('login').style.display='flex';$('lerr').textContent='Wrong PIN or phone unreachable';retry=1;return}
-  setTimeout(connect,Math.min(5000,500*++retry))};
- ws.onmessage=e=>{
+ const pin=localStorage.pin;
+ if(!pin||connecting||(ws&&[WebSocket.CONNECTING,WebSocket.OPEN].includes(ws.readyState)))return;
+ connecting=true;
+ const socket=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/ws?k=${encodeURIComponent(pin)}`);
+ ws=socket;socket.binaryType='arraybuffer';
+ socket.onopen=()=>{
+  if(ws!==socket){socket.close();return}
+  connecting=false;clearTimeout(reconnectTimer);clearTimeout(stableTimer);
+  lastServerAt=Date.now();
+  $('login').style.display='none';setSt(1);sent='';stream();
+  // Reset backoff only after the connection has stayed healthy for a while.
+  stableTimer=setTimeout(()=>{if(ws===socket&&socket.readyState===WebSocket.OPEN)retry=0},10000);
+  clearInterval(timer);
+  timer=setInterval(()=>{
+   if(ws!==socket||socket.readyState!==WebSocket.OPEN)return;
+   if(Date.now()-lastServerAt>15000){socket.close();return}
+   send('i');
+  },4000);
+ };
+ socket.onerror=()=>{ /* onclose owns the single reconnect path */ };
+ socket.onclose=()=>{
+  if(ws!==socket)return;
+  connecting=false;clearInterval(timer);clearTimeout(stableTimer);
+  ws=null;sent='';scheduleReconnect();
+ };
+ socket.onmessage=e=>{
+  if(ws!==socket)return;
+  lastServerAt=Date.now();
   if(typeof e.data!='string'){
    const d=new Uint8Array(e.data);
    if(d[0]==4)onFrame(d);else if(d[0]==3)onConfig(d);else if(d[0]==1)onJpeg(d);else if(d[0]==2)download(new Blob([d.subarray(1)],{type:'image/jpeg'}),'jpg');
-   return}
-  const m=JSON.parse(e.data);
-  if(m.t=='info')showInfo(m);else if(m.t=='err'||m.t=='ok')snack(m.m)};
+   return;
+  }
+  try{
+   const m=JSON.parse(e.data);
+   if(m.t=='info')showInfo(m);else if(m.t=='err'||m.t=='ok')snack(m.m);
+  }catch(_){snack('Received an invalid server message')}
+ };
 }
-function setSt(on){$('dot').style.background=on?'var(--ok)':'var(--error)';$('stt').textContent=on?'Online':'Offline';
- if(!on){showMode('');$('phTxt').textContent='Reconnecting…'}else $('phTxt').textContent='Starting stream…'}
-
+addEventListener('online',()=>{
+ clearTimeout(reconnectTimer);reconnectTimer=null;
+ if(!ws||ws.readyState===WebSocket.CLOSED)connect();
+});
+addEventListener('offline',()=>{
+ if(ws&&ws.readyState===WebSocket.OPEN)ws.close();
+});
+function setSt(on){
+ $('dot').style.background=on?'var(--ok)':'var(--error)';
+ $('stt').textContent=on?'Online':'Offline';
+ if(!on){showMode('');$('phTxt').textContent='Reconnecting…'}
+ else $('phTxt').textContent='Starting stream…';
+}
 /* ================= Quality ================= */
 const Q={low:[480,1000,60],med:[720,2500,60],high:[1080,5000,60]};
 function stream(){
