@@ -5,31 +5,31 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#00000000"
-        android:pathData="M39,18H69C73.97,18 78,22.03 78,27V81C78,85.97 73.97,90 69,90H39C34.03,90 30,85.97 30,81V27C30,22.03 34.03,18 39,18Z"
-        android:strokeColor="#F1F7FC"
-        android:strokeWidth="3.8" />
+        android:pathData="M31,14H68C75.18,14 81,19.82 81,27V81C81,88.18 75.18,94 68,94H31C23.82,94 18,88.18 18,81V27C18,19.82 23.82,14 31,14Z"
+        android:strokeColor="#EAF7FA"
+        android:strokeWidth="4" />
     <path
-        android:fillColor="#17364D"
-        android:pathData="M38,31H70V73H38Z" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M45,24H63"
-        android:strokeColor="#DCEAF4"
-        android:strokeLineCap="round"
-        android:strokeWidth="2.4" />
-    <path
-        android:fillColor="#48E0D0"
-        android:pathData="M43,39L67,58L56,60L62,72L55,75L50,63L42,70Z" />
+        android:fillColor="#143A4B"
+        android:pathData="M26,28H73V78H26Z" />
     <path
         android:fillColor="#00000000"
-        android:pathData="M80,24C85,27 88,32 90,38"
-        android:strokeColor="#48E0D0"
+        android:pathData="M38,22H61"
+        android:strokeColor="#B8DCE2"
         android:strokeLineCap="round"
         android:strokeWidth="3" />
     <path
+        android:fillColor="#55D8CA"
+        android:pathData="M48,37L64,53L55,55L60,68L53,71L48,59L39,64Z" />
+    <path
         android:fillColor="#00000000"
-        android:pathData="M78,32C81,34 83,37 84,41"
-        android:strokeColor="#168FEA"
+        android:pathData="M77,31C85,36 90,44 91,53M78,44C82,47 84,51 84,56"
+        android:strokeColor="#55D8CA"
         android:strokeLineCap="round"
-        android:strokeWidth="2.5" />
+        android:strokeWidth="3.5" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M8,47L13,47M5,57L13,57M8,67L13,67"
+        android:strokeColor="#4CA8C4"
+        android:strokeLineCap="round"
+        android:strokeWidth="3" />
 </vector>
