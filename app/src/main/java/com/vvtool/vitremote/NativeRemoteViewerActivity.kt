@@ -2,6 +2,7 @@ package com.vvtool.vitremote
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.BitmapFactory
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Bundle
@@ -16,6 +17,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONObject
@@ -32,6 +34,10 @@ import kotlin.concurrent.thread
 class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var surfaceView: SurfaceView
     private lateinit var status: TextView
+    private lateinit var remoteImage: ImageView
+    private var sourceWidth = 0
+    private var sourceHeight = 0
+    @Volatile private var videoReady = false
     private var socket: Socket? = null
     private var input: BufferedInputStream? = null
     private var output: BufferedOutputStream? = null
@@ -66,14 +72,16 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(8, 16, 22)) }
         surfaceView = SurfaceView(this)
         root.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
+        remoteImage = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.BLACK) }
+        root.addView(remoteImage, FrameLayout.LayoutParams(-1, -1))
         status = TextView(this).apply {
-            text = "جاري تجهيز الاتصال…"
+            text = "1/4 · جاري اكتشاف الجهاز…\n2/4 · فحص قناة الاتصال\n3/4 · انتظار صلاحية مشاركة الشاشة\n4/4 · تجهيز العرض والتحكم"
             setTextColor(Color.WHITE); textSize = 13f
             setPadding(18, 12, 18, 12)
             setBackgroundColor(0xCC10252D.toInt())
         }
+        root.addView(status, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         if (!displayOnly) {
-            root.addView(status, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
             val controls = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
@@ -91,10 +99,11 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         surfaceView.setOnTouchListener { v, event ->
             val x = (event.x / v.width.coerceAtLeast(1) * 10000).toInt().coerceIn(0, 10000)
             val y = (event.y / v.height.coerceAtLeast(1) * 10000).toInt().coerceIn(0, 10000)
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> sendText("d:$x,$y")
-                MotionEvent.ACTION_MOVE -> sendText("m:$x,$y")
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> sendText("u:$x,$y")
+            val point = mapToRemote(event.x, event.y, v.width.toFloat(), v.height.toFloat())
+            if (point != null) when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> sendText("d:${point.first},${point.second}")
+                MotionEvent.ACTION_MOVE -> sendText("m:${point.first},${point.second}")
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> sendText("u:${point.first},${point.second}")
             }
             true
         }
@@ -105,6 +114,18 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         intent.getStringExtra("url")?.let { connect(it) }
     }
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+
+    private fun mapToRemote(x: Float, y: Float, viewW: Float, viewH: Float): Pair<Int, Int>? {
+        if (sourceWidth <= 0 || sourceHeight <= 0 || viewW <= 0 || viewH <= 0) return null
+        val scale = minOf(viewW / sourceWidth, viewH / sourceHeight)
+        val shownW = sourceWidth * scale
+        val shownH = sourceHeight * scale
+        val left = (viewW - shownW) / 2f
+        val top = (viewH - shownH) / 2f
+        if (x < left || x > left + shownW || y < top || y > top + shownH) return null
+        return (((x - left) / shownW) * 10000).toInt().coerceIn(0, 10000) to
+            (((y - top) / shownH) * 10000).toInt().coerceIn(0, 10000)
+    }
     override fun surfaceDestroyed(holder: SurfaceHolder) { surface = null; closeConnection() }
 
     private fun connect(raw: String) {
@@ -219,8 +240,16 @@ Sec-WebSocket-Version: 13\r
         try {
             val j = JSONObject(text)
             when (j.optString("t")) {
-                "info" -> setStatus("متصل · ${j.optString("model", "الجهاز البعيد")}")
-                "err" -> setStatus(j.optString("m", "حدث خطأ في الجهاز"))
+                "info" -> {
+                    val model = j.optString("model", j.optString("device", "الجهاز البعيد"))
+                    val touch = j.optBoolean("touch", false)
+                    val video = j.optBoolean("video", false)
+                    val w = j.optInt("w", 0); val h = j.optInt("h", 0)
+                    if (w > 0 && h > 0) { sourceWidth = w; sourceHeight = h }
+                    setStatus("1/4 ✓ تم الاتصال بـ $model\n2/4 ✓ قناة الاتصال جاهزة\n3/4 ${if (video) "✓ مشاركة الشاشة مفعّلة" else "… وافق على نافذة مشاركة الشاشة في الجهاز الآخر"}\n4/4 ${if (touch) "✓ التحكم باللمس جاهز" else "… يلزم تفعيل خدمة إمكانية الوصول للتحكم"}")
+                }
+                "ok" -> setStatus("تم الاتصال بالجهاز ✓\nيرجى الموافقة على نافذة «بدء التسجيل أو الإرسال» في الجهاز المستهدف لإظهار الشاشة مباشرة.")
+                "err" -> setStatus("تعذر إكمال خطوة الاتصال\n${j.optString("m", "حدث خطأ في الجهاز")}")
             }
         } catch (_: Exception) {}
     }
@@ -230,15 +259,26 @@ Sec-WebSocket-Version: 13\r
         when (data[0].toInt() and 255) {
             3 -> configureDecoder(data)
             4 -> decodeFrame(data)
-            1, 2 -> setStatus("وصلت صورة؛ جارٍ تجهيز مفكك الفيديو")
+            1, 2 -> decodeJpeg(data)
         }
     }
 
+    private fun decodeJpeg(data: ByteArray) {
+        if (videoReady || data.size < 3) return
+        try {
+            val bitmap = BitmapFactory.decodeByteArray(data, 1, data.size - 1) ?: return
+            sourceWidth = bitmap.width; sourceHeight = bitmap.height
+            runOnUiThread { remoteImage.setImageBitmap(bitmap); remoteImage.visibility = View.VISIBLE; surfaceView.visibility = View.GONE }
+            setStatus("1/4 ✓ الاتصال جاهز\n2/4 ✓ تم استلام صورة الجهاز\n3/4 … بانتظار موافقة مشاركة الشاشة\n4/4 … العرض المؤقت يعمل")
+        } catch (_: Exception) {}
+    }
+
     private fun configureDecoder(data: ByteArray) {
-        if (data.size < 6) return
+        if (data.size < 8) return
         val width = ((data[1].toInt() and 255) shl 8) or (data[2].toInt() and 255)
         val height = ((data[3].toInt() and 255) shl 8) or (data[4].toInt() and 255)
-        val annex = data.copyOfRange(5, data.size)
+        val streamFps = ((data[5].toInt() and 255) shl 8) or (data[6].toInt() and 255)
+        val annex = data.copyOfRange(7, data.size)
         val nals = splitNals(annex)
         val sps = nals.firstOrNull { it.isNotEmpty() && (it[0].toInt() and 31) == 7 } ?: return
         val pps = nals.firstOrNull { it.isNotEmpty() && (it[0].toInt() and 31) == 8 } ?: return
@@ -247,15 +287,18 @@ Sec-WebSocket-Version: 13\r
             val fmt = MediaFormat.createVideoFormat("video/avc", width, height).apply {
                 setByteBuffer("csd-0", ByteBuffer.wrap(byteArrayOf(0,0,0,1) + sps))
                 setByteBuffer("csd-1", ByteBuffer.wrap(byteArrayOf(0,0,0,1) + pps))
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, width * height)
-                setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, (width * height).coerceAtMost(8_000_000))
+                if (android.os.Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             }
             val target = surface ?: return
+            sourceWidth = width; sourceHeight = height
+            remoteImage.visibility = View.GONE; surfaceView.visibility = View.VISIBLE
             decoder = MediaCodec.createDecoderByType("video/avc").apply {
                 configure(fmt, target, null, 0); start()
             }
             frameIndex = 0
-            setStatus("بث مباشر · ${width}×${height}")
+            videoReady = true
+            setStatus("1/4 ✓ الجهاز متصل\n2/4 ✓ قناة البث جاهزة\n3/4 ✓ مشاركة الشاشة مفعّلة\n4/4 ✓ بث مباشر · ${width}×${height} · ${streamFps.coerceIn(1,60)} إطار/ث")
         } catch (e: Exception) { setStatus("تعذر تشغيل مفكك الفيديو: ${e.message}") }
     }
 
@@ -281,7 +324,7 @@ Sec-WebSocket-Version: 13\r
         val codec = decoder ?: return
         if (data.size <= 2) return
         try {
-            val inputId = codec.dequeueInputBuffer(0)
+            val inputId = codec.dequeueInputBuffer(10000)
             if (inputId >= 0) {
                 val buf = codec.getInputBuffer(inputId) ?: return
                 buf.clear()
@@ -304,6 +347,7 @@ Sec-WebSocket-Version: 13\r
 
     private fun closeConnection() {
         alive = false
+        videoReady = false
         try { sendFrame(8, byteArrayOf()) } catch (_: Exception) {}
         try { socket?.close() } catch (_: Exception) {}
         socket = null; input = null; output = null
