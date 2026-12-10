@@ -186,7 +186,7 @@ class MainActivity : AppCompatActivity() {
             !running -> (RemoteService.lastError?.let { "Port busy" } ?: "Starting") to false
             else -> (if (svc!!.clientCount > 0) "${svc.clientCount} connected" else "Ready") to true
         }
-        findViewById<TextView>(R.id.status).text = status
+        findViewById<TextView>(R.id.status).text = if (!a11y) "Enable accessibility to show QR and receive control" else status
         findViewById<View>(R.id.dot).background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL; setColor(getColor(if (ok) R.color.ok else R.color.bad))
         }
@@ -223,7 +223,7 @@ class MainActivity : AppCompatActivity() {
             if (BluetoothTunnelService.runningMode == "server") "Stop Bluetooth receiver" else "Enable Bluetooth receiver (target phone)"
         
 
-        btnA11y.text = if (a11y) "On" else "Enable"
+        btnA11y.text = if (a11y) "On" else "Enable required service"
         btnA11y.isEnabled = !a11y
         swCapture.isChecked = CaptureService.instance != null
         val bat = batteryOk()
