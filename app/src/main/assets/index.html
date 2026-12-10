@@ -131,11 +131,12 @@ function fragment(seq,dts,dur,key,data){
 
 /* ================= Video player (MSE, low-latency) ================= */
 const P={ms:null,sb:null,queue:[],ready:false,key:false,seq:1,dts:0,dur:33,last:0,w:0,h:0,arr:{},error:''};
-if(vid.requestVideoFrameCallback){const cb=(now,m)=>{const k=Math.round(m.mediaTime*1000),t0=P.arr[k];if(t0){lat(m.expectedDisplayTime-t0);delete P.arr[k]}vid.requestVideoFrameCallback(cb)};vid.requestVideoFrameCallback(cb)}
+if(vid.requestVideoFrameCallback){const cb=(now,m)=>{const k=Math.round(m.mediaTime*1000),t0=P.arr[k];if(t0){lat(m.expectedDisplayTime-t0);delete P.arr[k]}renderedFrames++;vid.requestVideoFrameCallback(cb)};vid.requestVideoFrameCallback(cb)}
 function hex(n){return n.toString(16).padStart(2,'0')}
 // WebCodecs (lowest latency) is only exposed on secure origins: localhost / https
 const WC={dec:null,csd:null,key:false,ts:0,arr:new Map(),error:'',fps:30};
-let rxFrames=0,decodedFrames=0,mseAppends=0,configCount=0,queueDrops=0;
+let rxFrames=0,decodedFrames=0,mseAppends=0,renderedFrames=0,configCount=0,queueDrops=0,lastKeyRequest=0;
+const requestKey=()=>{const now=performance.now();if(now-lastKeyRequest>500){lastKeyRequest=now;send('k')}};
 let latSum=0,latN=0;const lat=v=>{if(v>=0&&v<5000){latSum+=v;latN++}};
 function onConfig(d){
  configCount++;
@@ -314,7 +315,7 @@ function setQ(v){q=v;localStorage.q=v;document.querySelectorAll('#seg button').f
 document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>setQ(b.dataset.q));setQ(q);
 addEventListener('resize',()=>{clearTimeout(stream._t);stream._t=setTimeout(stream,300)});
 document.addEventListener('visibilitychange',()=>{stream();if(!document.hidden&&(!ws||ws.readyState===WebSocket.CLOSED))connect()});
-setInterval(()=>{if(showMode.m)$('stat').textContent=`RX ${rxFrames}/s · decode ${decodedFrames}/s · MSE ${mseAppends}/s · q ${P.queue.length} · drop ${queueDrops}`+(latN?` · ${Math.round(latSum/latN)} ms`:'');frames=0;bytes=0;rxFrames=0;decodedFrames=0;mseAppends=0;latSum=latN=0},1000);
+setInterval(()=>{if(showMode.m)$('stat').textContent=`RX ${rxFrames}/s · decoded ${decodedFrames}/s · rendered ${renderedFrames}/s · MSE append ${mseAppends}/s · q ${P.queue.length} · drop ${queueDrops}`+(latN?` · ${Math.round(latSum/latN)} ms`:'');frames=0;bytes=0;rxFrames=0;decodedFrames=0;mseAppends=0;renderedFrames=0;latSum=latN=0},1000);
 
 /* ================= Touch ================= */
 const cur=()=>showMode.m=='jpeg'?img:showMode.m=='canvas'?cv:vid;
