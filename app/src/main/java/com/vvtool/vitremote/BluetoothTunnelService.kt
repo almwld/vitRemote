@@ -113,7 +113,6 @@ class BluetoothTunnelService : Service() {
                 sockets.add(incoming)
                 Thread({
                     try {
-                        adapter.cancelDiscovery()
                         val remote = device.createRfcommSocketToServiceRecord(SERVICE_UUID)
                         sockets.add(remote)
                         remote.connect()
