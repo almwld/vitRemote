@@ -70,6 +70,7 @@ class WebServer(
     private fun handle(s: Socket) {
         try {
             s.tcpNoDelay = true
+            s.keepAlive = true
             s.soTimeout = 15000
             val inp = s.getInputStream().buffered(8192)
             val out = s.getOutputStream()
@@ -193,18 +194,32 @@ class WebServer(
         // viewer never blocks the encoder. When the queue backs up, P-frames are dropped
         // until the next keyframe => latency stays low instead of growing.
         @Volatile var needKey = true
-        private val vq = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
+        private val vq = java.util.concurrent.ArrayBlockingQueue<ByteArray>(3)
         private var vThread: Thread? = null
 
         /** Returns false if a keyframe is needed to resync this viewer. */
+        @Synchronized
         fun queueVideo(data: ByteArray, key: Boolean, config: Boolean): Boolean {
-            if (config) { vq.clear(); vq.offer(data); needKey = true; startSender(); return true }
+            if (config) {
+                vq.clear()
+                vq.offer(data)
+                needKey = true
+                startSender()
+                return true
+            }
             if (key) {
-                if (vq.size > 2) vq.clear()
+                if (vq.remainingCapacity() == 0) vq.clear()
                 needKey = false
-            } else if (needKey) return false
-            else if (vq.size > 2) { vq.clear(); needKey = true; return false }
-            vq.offer(data)
+            } else if (needKey) {
+                return false
+            }
+            if (!vq.offer(data)) {
+                // Never let a slow viewer create an unbounded frame backlog.
+                // Drop queued deltas and wait for a fresh keyframe to resync.
+                vq.clear()
+                needKey = true
+                return false
+            }
             startSender()
             return true
         }
