@@ -49,10 +49,7 @@ class ControllerActivity : AppCompatActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val command = intent?.getStringExtra("command") ?: return
             if (command == "ui:close") { finish(); return }
-            val js = if (command == "ui:fullscreen")
-                "window.vitRemoteToggleFullscreen&&window.vitRemoteToggleFullscreen()"
-            else "window.vitRemoteSend&&window.vitRemoteSend(" + org.json.JSONObject.quote(command) + ")"
-            web.evaluateJavascript(js, null)
+            sendBroadcast(Intent(ACTION_REMOTE_CONTROL).setPackage(packageName).putExtra("command", command))
         }
     }
 
