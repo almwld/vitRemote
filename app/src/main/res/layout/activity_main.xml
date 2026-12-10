@@ -71,7 +71,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="Secure access link · copy this link to the trusted controller"
+                    android:text="IP address · port 8080 · no PIN or password. Tap the address to copy."
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnPrimaryContainer" />
             </LinearLayout>
@@ -84,6 +84,15 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
             android:text="Control another phone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnControllerSecondScreen"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone"
+            android:text="Open controller on second screen" />
 
         <!-- Permissions -->
         <TextView
