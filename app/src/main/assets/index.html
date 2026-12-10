@@ -147,7 +147,7 @@ function onConfig(d){
   try{WC.dec&&WC.dec.close()}catch(e){}
   WC.csd=d.subarray(7).slice();WC.fps=fps;WC.ts=0;WC.arr.clear();WC.key=false;
   WC.error='';
-  WC.dec=new VideoDecoder({output:f=>{const t0=WC.arr.get(f.timestamp);if(t0){lat(performance.now()-t0);WC.arr.delete(f.timestamp)}if(cv.width!=f.displayWidth||cv.height!=f.displayHeight){cv.width=f.displayWidth;cv.height=f.displayHeight}cx.drawImage(f,0,0);decodedFrames++;f.close()},error:e=>{WC.error=e.message||String(e);snack('H.264 decode error: '+WC.error);try{WC.dec&&WC.dec.close()}catch(_){}WC.dec=null;WC.key=false;send('k')}});
+  WC.dec=new VideoDecoder({output:f=>{const t0=WC.arr.get(f.timestamp);if(t0){lat(performance.now()-t0);WC.arr.delete(f.timestamp)}if(cv.width!=f.displayWidth||cv.height!=f.displayHeight){cv.width=f.displayWidth;cv.height=f.displayHeight}cx.drawImage(f,0,0);decodedFrames++;f.close()},error:e=>{WC.error=e.message||String(e);snack('H.264 decode error: '+WC.error);try{WC.dec&&WC.dec.close()}catch(_){}WC.dec=null;WC.key=false;requestKey()}});
   WC.dec.configure({codec:`avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}`,optimizeForLatency:true});
   return;
  }
@@ -175,14 +175,14 @@ function onFrame(d){
  if(WC.dec){
   if(!WC.key&&!key)return;
   if(WC.dec.decodeQueueSize>6){
-   if(!key){queueDrops++;send('k');return}
+   if(!key){queueDrops++;requestKey();return}
    // A fresh keyframe is the clean resynchronization point.
   }
   WC.key=true;
   const data=key?cat([WC.csd,d.subarray(2)]):d.subarray(2);
   const ts=(WC.ts+=Math.round(1000000/WC.fps));WC.arr.set(ts,performance.now());if(WC.arr.size>120)WC.arr.clear();
   try{WC.dec.decode(new EncodedVideoChunk({type:key?'key':'delta',timestamp:ts,data}))}
-  catch(e){WC.error=e.message||String(e);snack('H.264 decode error: '+WC.error);WC.key=false;send('k')}
+  catch(e){WC.error=e.message||String(e);snack('H.264 decode error: '+WC.error);WC.key=false;requestKey()}
   frames++;bytes+=d.length;showMode('canvas');return;
  }
  if(!P.ms||(!P.key&&!key))return;
@@ -193,7 +193,7 @@ function onFrame(d){
  if(P.queue.length>=3){
   const init=!P.ready&&P.queue.length?P.queue[0]:null;
   P.queue.length=0;if(init)P.queue.push(init);
-  P.key=false;queueDrops++;send('k');
+  P.key=false;queueDrops++;requestKey();
   if(!key)return;
  }
  P.key=true;
@@ -208,7 +208,7 @@ function pumpSB(){
   // Trim old data now and then to keep memory flat
   if(vid.buffered.length&&vid.currentTime-vid.buffered.start(0)>20&&P.queue.length<3){sb.remove(0,vid.currentTime-5);return}
   sb.appendBuffer(P.queue.shift());mseAppends++;
- }catch(e){P.error=e.message||String(e);P.queue=[];P.key=false;snack('MSE append error: '+P.error);send('k')}
+ }catch(e){P.error=e.message||String(e);P.queue=[];P.key=false;snack('MSE append error: '+P.error);requestKey()}
 }
 // Keep the playhead at the live edge: catch up by playing slightly faster; only seek when far
 // behind (a seek flushes the decoder, so it must stay rare)
