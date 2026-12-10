@@ -41,9 +41,6 @@ class WebServer(
 
     // Bound connection-handler threads and unauthenticated socket pressure.
     private val connectionSlots = Semaphore(16)
-    private val authWindowMs = 60_000L
-    private val maxAuthFailures = 5
-    private val maxAuthEntries = 128
 
     /** HTTP server on the fixed local-network port. */
     @Synchronized
