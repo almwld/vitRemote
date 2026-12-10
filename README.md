@@ -38,7 +38,7 @@ No root · No ADB · No desktop app · No cloud · ~1.4 MB APK
 ## Overview
 
 vitRemote turns your phone into a small web server. Open the address shown in the app from a
-browser on the same network, enter the PIN, and you get a live view of the screen you can click,
+browser on the same trusted network, and you get a live view of the screen you can click,
 drag, scroll and type into, plus hardware keys (power, volume, Back / Home / Recents) and detailed
 device information.
 
@@ -56,7 +56,7 @@ the screen stream.
 | 🔘 **Hardware keys** | Power (tap = screen off / wake, hold = power menu), volume ± (hold to repeat), Back / Home / Recents |
 | 📸 **Screenshot** | Full-resolution capture (Android 11+) or the current video frame |
 | 📊 **Device info** | Model, Android version, battery, RAM, storage, volume, IP, uptime, stream statistics |
-| 🔒 **Secure by default** | 6-digit PIN, LAN only, optional HTTPS with a per-device key in the Android Keystore |
+| 🌐 **IP-only LAN access** | No PIN or token; HTTP/WebSocket on port 8080 inside a trusted private network |
 | 🪶 **Lightweight** | ~0 % CPU while idle, nothing captured when nobody is watching, ~6 KB gzipped web UI |
 
 ## How it works
@@ -65,9 +65,9 @@ the screen stream.
  Phone                                                      Browser
 ┌──────────────────────────────────────────────┐          ┌──────────────────────────┐
 │ MediaProjection → VirtualDisplay              │          │                          │
-│        → MediaCodec H.264 (hardware, surface) │  binary  │ WebCodecs (HTTPS)        │
+│        → MediaCodec H.264 (hardware, surface) │  binary  │ MSE + fMP4 muxer        │
 │        → SPS rewrite (no frame reordering)    │ ───────► │   or MSE + fMP4 muxer    │
-│        → per-viewer queue (drops stale frames)│    WS    │ → <canvas>/<video>       │
+│        → per-viewer queue (drops stale frames)│    WS    │ → <canvas>/<video>      │
 │                                               │          │                          │
 │ AccessibilityService                          │   text   │ pointer / keyboard events│
 │   dispatchGesture (continued strokes),        │ ◄─────── │ "d:x,y" "m:x,y" "a:home" │
