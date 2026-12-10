@@ -155,7 +155,7 @@ class MainActivity : AppCompatActivity() {
         refresh()
     }
 
-    private fun urls() = Prefs.localIps().map { "http://$it:8080/" }
+    private fun urls() = (Prefs.wifiIp()?.let { listOf(it) } ?: Prefs.localIps()).map { "http://$it:8080/" }
 
     private fun a11yEnabled(): Boolean {
         val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
@@ -194,7 +194,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.url).text = urls().firstOrNull() ?: "No network"
 
         // The QR contains only the target LAN endpoint; it carries no credentials.
-        val targetHost = Prefs.localIps().firstOrNull()
+        val targetHost = Prefs.wifiIp() ?: Prefs.localIps().firstOrNull()
         val qrView = findViewById<ImageView>(R.id.targetQr)
         val qrCard = findViewById<View>(R.id.targetQrCard)
         if (targetHost.isNullOrBlank() || !ok) {
