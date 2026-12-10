@@ -47,7 +47,7 @@ The role is a runtime choice, not a build flavor and not a permanent Motorola/LG
 ## Proposed implementation sequence
 
 ### Phase A — role/session foundation (partially complete)
-- Implemented: a persisted 256-bit access-link token replaces the legacy PIN; the browser client connects automatically from the link.
+- Implemented: an unauthenticated IP-only LAN endpoint replaces the PIN/token flow; the controller enters the target IPv4 address and connects on port 8080.
 - Implemented: an in-app controller WebView can open the target's existing H.264/control page.
 - Implemented: the target encoder pauses at 1% unplugged and may resume when charging / above the threshold.
 - Remaining: runtime role model, mutual pairing, native peer list/discovery, and explicit session lifecycle.
@@ -66,7 +66,7 @@ The role is a runtime choice, not a build flavor and not a permanent Motorola/LG
 - Add a `BluetoothHidController` component that owns the HID profile proxy, registration, descriptor, connection, report serialization, and teardown.
 - Add an explicit “Use Bluetooth keyboard/mouse” action on the controller. Never auto-register HID just because the app launches.
 - Map physical/virtual pointer and keyboard events to HID reports only while a paired target is connected.
-- Fall back to the authenticated network input channel when HID is unsupported, unavailable, or disconnected.
+- Fall back to the network input channel when HID is unsupported, unavailable, or disconnected.
 - Ensure only one component in the app owns `BluetoothHidDevice` registration.
 
 ### Phase D — device validation
