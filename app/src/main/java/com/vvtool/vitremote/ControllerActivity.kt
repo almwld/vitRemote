@@ -20,9 +20,6 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.Toast
@@ -42,7 +39,6 @@ class ControllerActivity : AppCompatActivity() {
         private const val REQ_CAMERA = 4105
     }
     private lateinit var address: EditText
-    private lateinit var web: WebView
     private lateinit var qrScanner: DecoratedBarcodeView
     private var qrScannerActive = false
     private val ui = Handler(Looper.getMainLooper())
@@ -59,7 +55,6 @@ class ControllerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_controller)
         address = findViewById(R.id.targetUrl)
-        web = findViewById(R.id.controllerWeb)
         qrScanner = findViewById(R.id.qrScanner)
         findViewById<Button>(R.id.scanQr).setOnClickListener { toggleQrScanner() }
         qrScanner.decodeContinuous(object : BarcodeCallback {
@@ -73,11 +68,6 @@ class ControllerActivity : AppCompatActivity() {
             }
             override fun possibleResultPoints(resultPoints: List<ResultPoint>) = Unit
         })
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.settings.mediaPlaybackRequiresUserGesture = false
-        web.webViewClient = WebViewClient()
-        web.webChromeClient = WebChromeClient()
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(controlReceiver, IntentFilter(ACTION_REMOTE_CONTROL), RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(controlReceiver, IntentFilter(ACTION_REMOTE_CONTROL))
         findViewById<Button>(R.id.connectTarget).setOnClickListener { openIpTarget() }
@@ -86,7 +76,7 @@ class ControllerActivity : AppCompatActivity() {
             if (action == EditorInfo.IME_ACTION_GO || action == EditorInfo.IME_ACTION_DONE) { openIpTarget(); true } else false
         }
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (web.canGoBack()) web.goBack() else finish() }
+            override fun handleOnBackPressed() { finish() }
         })
     }
 
@@ -236,7 +226,6 @@ class ControllerActivity : AppCompatActivity() {
     override fun onDestroy() {
         try { unregisterReceiver(controlReceiver) } catch (_: Exception) {}
         sendBroadcast(Intent(ACTION_REMOTE_CONTROL).setPackage(packageName).putExtra("command", "ui:close"))
-        web.apply { stopLoading(); loadUrl("about:blank"); clearHistory(); removeAllViews(); destroy() }
         super.onDestroy()
     }
 }
