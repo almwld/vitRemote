@@ -188,25 +188,7 @@
                         android:layout_height="wrap_content" />
                 </LinearLayout>
 
-                <LinearLayout style="@style/Row">
 
-                    <TextView
-                        style="@style/RowLabel"
-                        android:text="Port" />
-
-                    <EditText
-                        android:id="@+id/port"
-                        android:layout_width="96dp"
-                        android:layout_height="wrap_content"
-                        android:background="@null"
-                        android:gravity="end"
-                        android:imeOptions="actionDone"
-                        android:importantForAutofill="no"
-                        android:inputType="number"
-                        android:maxLength="5"
-                        android:textAppearance="?attr/textAppearanceBodyLarge"
-                        android:textColor="?attr/colorPrimary" />
-                </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
