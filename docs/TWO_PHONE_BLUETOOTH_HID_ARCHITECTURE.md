@@ -17,6 +17,14 @@ The role is a runtime choice, not a build flavor and not a permanent Motorola/LG
 2. **Network control**: authenticated, encrypted session for device discovery/handshake, session state, touch/keyboard commands, telemetry, and fallback when Bluetooth is unavailable. LAN is supported; remote networks require a VPN such as WireGuard/Tailscale or a hardened relay. Never expose the current HTTP control port directly to the public internet.
 3. **Bluetooth HID**: optional local input bridge. The controller phone registers as a Bluetooth HID *device* using Android `BluetoothHidDevice`; the target phone is the HID *host* through its system Bluetooth stack. HID carries keyboard/mouse reports only; it does not carry video, capture screen pixels, or grant unrestricted Android control.
 
+## Always-on target behavior and Android limits
+
+- The target-side `RemoteService` is an Android `AccessibilityService`. After the user explicitly enables it in system Settings, Android owns its binding and normally rebinds it after process recreation and device reboot. vitRemote cannot silently enable this permission or force Android/OEM firmware to keep a process alive in every power state.
+- The app exposes the system battery-optimization exemption request. Users should grant it and keep the target device powered/charging for long sessions. OEM task killers, force-stop, revoked Accessibility access, network loss, shutdown, and battery depletion can still interrupt availability.
+- `MediaProjection` consent is user-mediated and does not survive reboot or revocation. After reboot the control endpoint may return when Accessibility is rebound, but screen capture must be approved again by the target user. Lock-screen/system-secure surfaces are not guaranteed to be capturable.
+- At 1% battery while unplugged, vitRemote releases the H.264 encoder to reduce power draw while retaining the control service where Android allows it. Charging or rising above the threshold permits a later stream request to start encoding again. Android may shut down before this can be sustained.
+- The controller's in-app WebView uses the existing web control client and its reconnect/backoff logic. This is an embedded client, not yet a fully native peer-discovery/pairing implementation.
+
 ## Bluetooth HID constraints
 
 - Android `BluetoothHidDevice` is available from API 28, but API availability does not guarantee that every OEM build supports or reliably exposes the profile. Check adapter/profile availability at runtime and report a clear unsupported state.
