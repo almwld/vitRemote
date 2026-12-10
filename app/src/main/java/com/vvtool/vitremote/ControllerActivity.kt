@@ -11,7 +11,7 @@ import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
-/** Opens the target phone's authenticated vitRemote control page inside vitRemote. */
+/** Connects to another vitRemote phone by its LAN IP address on port 8080. */
 class ControllerActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,14 +26,21 @@ class ControllerActivity : AppCompatActivity() {
         web.webChromeClient = WebChromeClient()
 
         fun openTarget() {
-            val raw = address.text.toString().trim()
-            val uri = android.net.Uri.parse(raw)
-            if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank() ||
-                uri.getQueryParameter("t").isNullOrBlank()) {
-                Toast.makeText(this, "Paste the target phone's secure access link", Toast.LENGTH_LONG).show()
+            val host = address.text.toString().trim()
+            val octets = host.split('.')
+            val validIpv4 = octets.size == 4 && octets.all {
+                val n = it.toIntOrNull()
+                n != null && n in 0..255 && it == n.toString()
+            }
+            if (!validIpv4) {
+                Toast.makeText(this, "Enter the target phone's IPv4 address only", Toast.LENGTH_LONG).show()
                 return
             }
-            web.loadUrl(raw)
+            if (host.startsWith("127.") || host in Prefs.localIps()) {
+                Toast.makeText(this, "This is this phone's own IP address", Toast.LENGTH_LONG).show()
+                return
+            }
+            web.loadUrl("http://$host:8080/")
         }
         findViewById<Button>(R.id.connectTarget).setOnClickListener { openTarget() }
         address.setOnEditorActionListener { _, action, _ ->
