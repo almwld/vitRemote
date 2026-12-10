@@ -1,0 +1,293 @@
+package com.vvtool.vitremote
+
+import android.app.Activity
+import android.graphics.Color
+import android.media.MediaCodec
+import android.media.MediaFormat
+import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.net.Socket
+import java.net.URI
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+import java.util.Base64
+import kotlin.concurrent.thread
+
+/** Native remote display. The remote pixels are decoded by MediaCodec directly into SurfaceView. */
+class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
+    private lateinit var surfaceView: SurfaceView
+    private lateinit var status: TextView
+    private var socket: Socket? = null
+    private var input: BufferedInputStream? = null
+    private var output: BufferedOutputStream? = null
+    private var decoder: MediaCodec? = null
+    @Volatile private var alive = false
+    @Volatile private var surface: Surface? = null
+    private val writeLock = Any()
+    private var frameIndex = 0L
+    private var displayOnly = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        displayOnly = intent.getStringExtra("url")?.contains("layout=display") == true
+        buildUi()
+        surfaceView.holder.addCallback(this)
+    }
+
+    private fun buildUi() {
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(8, 16, 22)) }
+        surfaceView = SurfaceView(this)
+        root.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
+        status = TextView(this).apply {
+            text = "جاري تجهيز الاتصال…"
+            setTextColor(Color.WHITE); textSize = 13f
+            setPadding(18, 12, 18, 12)
+            setBackgroundColor(0xCC10252D.toInt())
+        }
+        if (!displayOnly) {
+            root.addView(status, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+            val controls = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(0xCC10252D.toInt())
+            }
+            listOf("رجوع" to "a:back", "الرئيسية" to "a:home", "التطبيقات" to "a:recents", "ملء الشاشة" to "ui:fullscreen").forEach { (label, command) ->
+                controls.addView(Button(this).apply {
+                    text = label; isAllCaps = false
+                    setOnClickListener { sendText(command) }
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        }
+        setContentView(root)
+        surfaceView.setOnTouchListener { v, event ->
+            val x = (event.x / v.width.coerceAtLeast(1) * 10000).toInt().coerceIn(0, 10000)
+            val y = (event.y / v.height.coerceAtLeast(1) * 10000).toInt().coerceIn(0, 10000)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> sendText("d:$x,$y")
+                MotionEvent.ACTION_MOVE -> sendText("m:$x,$y")
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> sendText("u:$x,$y")
+            }
+            true
+        }
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        surface = holder.surface
+        intent.getStringExtra("url")?.let { connect(it) }
+    }
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+    override fun surfaceDestroyed(holder: SurfaceHolder) { surface = null; closeConnection() }
+
+    private fun connect(raw: String) {
+        if (alive) return
+        alive = true
+        setStatus("جارٍ الاتصال بالجهاز…")
+        thread(name = "vit-native-ws") {
+            try {
+                val uri = URI(raw)
+                val host = uri.host ?: error("عنوان الجهاز غير صالح")
+                val port = if (uri.port > 0) uri.port else 8080
+                val s = Socket(host, port).apply { tcpNoDelay = true; keepAlive = true; soTimeout = 0 }
+                socket = s
+                input = BufferedInputStream(s.getInputStream())
+                output = BufferedOutputStream(s.getOutputStream())
+                val keyBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+                val key = Base64.getEncoder().encodeToString(keyBytes)
+                output!!.write(("GET /ws HTTP/1.1\r\nHost: $host:$port\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\n\r\n").toByteArray())
+                output!!.flush()
+                val response = readHttpHeaders(input!!)
+                check(response.startsWith("HTTP/1.1 101")) { "تعذر فتح قناة البث" }
+                sendText("V:720,2000,30")
+                sendText("i")
+                setStatus("تم الاتصال — انتظار بث الشاشة")
+                while (alive) {
+                    val frame = readServerFrame(input!!) ?: break
+                    when (frame.first) {
+                        1 -> handleText(String(frame.second))
+                        2 -> handleBinary(frame.second)
+                        8 -> break
+                        9 -> sendFrame(10, frame.second)
+                    }
+                }
+            } catch (e: Exception) {
+                setStatus("تعذر الاتصال: ${e.message ?: "تحقق من الشبكة"}")
+            } finally {
+                closeConnection()
+            }
+        }
+    }
+
+    private fun readHttpHeaders(stream: BufferedInputStream): String {
+        val out = StringBuilder()
+        var state = 0
+        while (out.length < 8192) {
+            val b = stream.read()
+            if (b < 0) break
+            out.append(b.toChar())
+            state = when {
+                state == 0 && b == 13 -> 1
+                state == 1 && b == 10 -> 2
+                state == 2 && b == 13 -> 3
+                state == 3 && b == 10 -> 4
+                else -> 0
+            }
+            if (state == 4) break
+        }
+        return out.toString()
+    }
+
+    private fun readServerFrame(stream: BufferedInputStream): Pair<Int, ByteArray>? {
+        val a = stream.read(); if (a < 0) return null
+        val b = stream.read(); if (b < 0) return null
+        val op = a and 0x0f
+        var len = (b and 0x7f).toLong()
+        if (len == 126L) len = ((stream.read().toLong() and 255) shl 8) or (stream.read().toLong() and 255)
+        else if (len == 127L) {
+            len = 0
+            repeat(8) { len = (len shl 8) or (stream.read().toLong() and 255) }
+        }
+        require(len in 0..8_000_000) { "حجم إطار غير صالح" }
+        val payload = ByteArray(len.toInt())
+        var offset = 0
+        while (offset < payload.size) {
+            val n = stream.read(payload, offset, payload.size - offset)
+            if (n < 0) throw java.io.EOFException()
+            offset += n
+        }
+        return op to payload
+    }
+
+    private fun sendText(text: String) = sendFrame(1, text.toByteArray())
+    private fun sendFrame(op: Int, data: ByteArray) {
+        synchronized(writeLock) {
+            val out = output ?: return
+            try {
+                val mask = ByteArray(4).also { SecureRandom().nextBytes(it) }
+                out.write(0x80 or op)
+                when {
+                    data.size < 126 -> out.write(0x80 or data.size)
+                    data.size <= 65535 -> { out.write(0x80 or 126); out.write(data.size ushr 8); out.write(data.size) }
+                    else -> {
+                        out.write(0x80 or 127)
+                        for (i in 7 downTo 0) out.write((data.size.toLong() ushr (i * 8)).toInt())
+                    }
+                }
+                out.write(mask)
+                data.forEachIndexed { i, value -> out.write((value.toInt() xor mask[i and 3].toInt()) and 255) }
+                out.flush()
+            } catch (_: Exception) { alive = false }
+        }
+    }
+
+    private fun handleText(text: String) {
+        try {
+            val j = JSONObject(text)
+            when (j.optString("t")) {
+                "info" -> setStatus("متصل · ${j.optString("model", "الجهاز البعيد")}")
+                "err" -> setStatus(j.optString("m", "حدث خطأ في الجهاز"))
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun handleBinary(data: ByteArray) {
+        if (data.isEmpty()) return
+        when (data[0].toInt() and 255) {
+            3 -> configureDecoder(data)
+            4 -> decodeFrame(data)
+            1, 2 -> setStatus("وصلت صورة؛ جارٍ تجهيز مفكك الفيديو")
+        }
+    }
+
+    private fun configureDecoder(data: ByteArray) {
+        if (data.size < 6) return
+        val width = ((data[1].toInt() and 255) shl 8) or (data[2].toInt() and 255)
+        val height = ((data[3].toInt() and 255) shl 8) or (data[4].toInt() and 255)
+        val annex = data.copyOfRange(5, data.size)
+        val nals = splitNals(annex)
+        val sps = nals.firstOrNull { it.isNotEmpty() && (it[0].toInt() and 31) == 7 } ?: return
+        val pps = nals.firstOrNull { it.isNotEmpty() && (it[0].toInt() and 31) == 8 } ?: return
+        try {
+            decoder?.stop(); decoder?.release()
+            val fmt = MediaFormat.createVideoFormat("video/avc", width, height).apply {
+                setByteBuffer("csd-0", ByteBuffer.wrap(byteArrayOf(0,0,0,1) + sps))
+                setByteBuffer("csd-1", ByteBuffer.wrap(byteArrayOf(0,0,0,1) + pps))
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, width * height)
+                setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+            }
+            val target = surface ?: return
+            decoder = MediaCodec.createDecoderByType("video/avc").apply {
+                configure(fmt, target, null, 0); start()
+            }
+            frameIndex = 0
+            setStatus("بث مباشر · ${width}×${height}")
+        } catch (e: Exception) { setStatus("تعذر تشغيل مفكك الفيديو: ${e.message}") }
+    }
+
+    private fun splitNals(bytes: ByteArray): List<ByteArray> {
+        val out = mutableListOf<ByteArray>()
+        var start = -1; var i = 0
+        while (i + 3 < bytes.size) {
+            val len = when {
+                bytes[i] == 0.toByte() && bytes[i+1] == 0.toByte() && bytes[i+2] == 1.toByte() -> 3
+                i + 4 < bytes.size && bytes[i] == 0.toByte() && bytes[i+1] == 0.toByte() && bytes[i+2] == 0.toByte() && bytes[i+3] == 1.toByte() -> 4
+                else -> 0
+            }
+            if (len > 0) {
+                if (start >= 0) out.add(bytes.copyOfRange(start, i))
+                start = i + len; i += len
+            } else i++
+        }
+        if (start >= 0 && start < bytes.size) out.add(bytes.copyOfRange(start, bytes.size))
+        return out
+    }
+
+    private fun decodeFrame(data: ByteArray) {
+        val codec = decoder ?: return
+        if (data.size <= 2) return
+        try {
+            val inputId = codec.dequeueInputBuffer(0)
+            if (inputId >= 0) {
+                val buf = codec.getInputBuffer(inputId) ?: return
+                buf.clear()
+                val payload = data.copyOfRange(2, data.size)
+                if (payload.size <= buf.remaining()) {
+                    buf.put(payload)
+                    codec.queueInputBuffer(inputId, 0, payload.size, frameIndex++ * 33333L, 0)
+                } else codec.queueInputBuffer(inputId, 0, 0, 0, 0)
+            }
+            val info = MediaCodec.BufferInfo()
+            var outId = codec.dequeueOutputBuffer(info, 0)
+            while (outId >= 0) {
+                codec.releaseOutputBuffer(outId, true)
+                outId = codec.dequeueOutputBuffer(info, 0)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun setStatus(value: String) = runOnUiThread { if (::status.isInitialized) status.text = value }
+
+    private fun closeConnection() {
+        alive = false
+        try { sendFrame(8, byteArrayOf()) } catch (_: Exception) {}
+        try { socket?.close() } catch (_: Exception) {}
+        socket = null; input = null; output = null
+        try { decoder?.stop() } catch (_: Exception) {}
+        try { decoder?.release() } catch (_: Exception) {}
+        decoder = null
+    }
+
+    override fun onDestroy() { closeConnection(); super.onDestroy() }
+}
