@@ -51,6 +51,7 @@ class CaptureService : Service() {
     private val h = Handler(thread.looper)
 
     private var projection: MediaProjection? = null
+    private var displayListenerRegistered = false
     private var display: VirtualDisplay? = null
     private var codec: MediaCodec? = null
     private var surface: Surface? = null
@@ -76,19 +77,30 @@ class CaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundCompat()
+        // A duplicate start must not replace an active projection. A malformed or
+        // incomplete start, however, must not leave an empty foreground service behind.
+        if (projection != null) return START_NOT_STICKY
+
         val code = intent?.getIntExtra("code", 0) ?: 0
         @Suppress("DEPRECATION")
         val data = intent?.getParcelableExtra<Intent>("data")
-        if (data == null || projection != null) return START_NOT_STICKY
+        if (data == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val p = try { mpm.getMediaProjection(code, data) } catch (_: Exception) { null }
-        if (p == null) { stopSelf(); return START_NOT_STICKY }
+        if (p == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         p.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() { h.post { release() }; stopSelf() }
         }, h)
         projection = p
         instance = this
         (getSystemService(DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, h)
+        displayListenerRegistered = true
         RemoteService.instance?.onCaptureChanged()
         return START_NOT_STICKY
     }
@@ -112,7 +124,10 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         instance = null
-        (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener)
+        if (displayListenerRegistered) {
+            (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener)
+            displayListenerRegistered = false
+        }
         h.post { release(); projection?.stop(); projection = null }
         thread.quitSafely()
         RemoteService.instance?.onCaptureChanged()
