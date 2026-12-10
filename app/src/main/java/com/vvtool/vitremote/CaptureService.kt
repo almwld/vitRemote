@@ -66,6 +66,14 @@ class CaptureService : Service() {
     /** Average capture->encoded latency (ms) of recent frames. */
     @Volatile var encMs = 0f
         private set
+    @Volatile var encodedFrames = 0L
+        private set
+    @Volatile var encodedBytes = 0L
+        private set
+    @Volatile var codecErrors = 0
+        private set
+    @Volatile var lastCodecError: String? = null
+        private set
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -174,7 +182,9 @@ class CaptureService : Service() {
         }
         release()
         val c = try { createEncoder(tw, th) } catch (e: Exception) {
-            RemoteService.instance?.notifyAll("err", "Video encoder error: ${e.message}")
+            codecErrors++
+            lastCodecError = e.message ?: e.toString()
+            RemoteService.instance?.notifyAll("err", "Video encoder error: ${lastCodecError}")
             return
         }
         codec = c
@@ -223,6 +233,8 @@ class CaptureService : Service() {
                             if (config == null) setConfig(w, hh, bytes(buf))
                         } else {
                             val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+                            encodedFrames++
+                            encodedBytes += info.size.toLong()
                             val lat = (System.nanoTime() / 1000 - info.presentationTimeUs) / 1000f
                             if (lat in 0f..2000f) encMs = encMs * 0.9f + lat * 0.1f
                             val msg = ByteArray(2 + info.size)
@@ -236,7 +248,15 @@ class CaptureService : Service() {
             }
 
             override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
-                h.post { if (codec === this@CaptureService.codec) { release(); reconfigure() } }
+                h.post {
+                    if (codec === this@CaptureService.codec) {
+                        codecErrors++
+                        lastCodecError = e.diagnosticInfo ?: e.message ?: "Unknown MediaCodec error"
+                        RemoteService.instance?.notifyAll("err", "H.264 encoder: $lastCodecError")
+                        release()
+                        reconfigure()
+                    }
+                }
             }
         }, h)
         try {
