@@ -9,7 +9,6 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
-import java.util.LinkedHashMap
 import java.util.concurrent.Semaphore
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -21,7 +20,6 @@ import java.util.zip.GZIPOutputStream
  */
 class WebServer(
     private val port: Int,
-    private val accessToken: String,
     indexHtml: ByteArray,
     private val listener: Listener,
 ) {
@@ -41,46 +39,13 @@ class WebServer(
     private val activeSockets = CopyOnWriteArrayList<Socket>()
     private val started = AtomicBoolean(false)
 
-    // Per-IP failed-authentication window. Kept bounded so source addresses cannot
-    // grow this map indefinitely on a device that may be exposed to a LAN.
-    private data class AuthWindow(val startedAtMs: Long, var failures: Int)
-    private val authLock = Any()
-    private val authWindows = LinkedHashMap<String, AuthWindow>()
     // Bound connection-handler threads and unauthenticated socket pressure.
     private val connectionSlots = Semaphore(16)
     private val authWindowMs = 60_000L
     private val maxAuthFailures = 5
     private val maxAuthEntries = 128
 
-    /** 0 = accepted, 1 = invalid capability token, 2 = temporarily rate limited. */
-    private fun authenticate(address: String, supplied: String?): Int = synchronized(authLock) {
-        val now = System.nanoTime() / 1_000_000L
-        val expired = authWindows.filterValues { now - it.startedAtMs >= authWindowMs }.keys
-        expired.forEach { authWindows.remove(it) }
-
-        val window = authWindows[address]
-        if (window != null && window.failures >= maxAuthFailures) return@synchronized 2
-
-        val candidate = supplied.orEmpty().toByteArray(Charsets.UTF_8)
-        val expected = accessToken.toByteArray(Charsets.UTF_8)
-        if (MessageDigest.isEqual(candidate, expected)) {
-            authWindows.remove(address)
-            return@synchronized 0
-        }
-
-        if (window != null) {
-            window.failures++
-        } else {
-            while (authWindows.size >= maxAuthEntries) {
-                val oldest = authWindows.entries.iterator()
-                if (oldest.hasNext()) { oldest.next(); oldest.remove() } else break
-            }
-            authWindows[address] = AuthWindow(now, 1)
-        }
-        1
-    }
-
-    /** http on [port]; https on port+1 (secure context => WebCodecs, lowest latency). */
+    /** HTTP server on the fixed local-network port. */
     @Synchronized
     fun start() {
         if (!started.compareAndSet(false, true)) return
@@ -90,16 +55,6 @@ class WebServer(
             ss.bind(InetSocketAddress(port), 16)
             servers.add(ss)
             acceptLoop(ss)
-            try {
-                Tls.context?.serverSocketFactory?.createServerSocket()?.let { ts ->
-                    ts.reuseAddress = true
-                    ts.bind(InetSocketAddress(port + 1), 16)
-                    servers.add(ts)
-                    acceptLoop(ts)
-                }
-            } catch (_: Exception) {
-                // HTTPS is optional; HTTP remains available when TLS is not configured.
-            }
         } catch (e: Exception) {
             stop()
             throw e
@@ -169,22 +124,9 @@ class WebServer(
             }
             val target = reqLine.split(' ').getOrElse(1) { "/" }
             val path = target.substringBefore('?')
-            val query = target.substringAfter('?', "")
             val key = headers["sec-websocket-key"]
 
             if (path == "/ws" && key != null) {
-                val k = query.split('&').firstOrNull { it.startsWith("t=") }?.substring(2)
-                when (authenticate(s.inetAddress?.hostAddress ?: "?", k)) {
-                    1 -> {
-                        respond(out, "401 Unauthorized", "text/plain", "Unauthorized".toByteArray())
-                        return s.close()
-                    }
-                    2 -> {
-                        out.write("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
-                        out.flush()
-                        return s.close()
-                    }
-                }
                 val accept = Base64.encodeToString(
                     MessageDigest.getInstance("SHA-1")
                         .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()),
