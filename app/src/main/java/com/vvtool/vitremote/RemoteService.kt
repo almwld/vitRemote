@@ -123,7 +123,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         if (!prefs.enabled) return
         try {
             val html = assets.open("index.html").use { it.readBytes() }
-            server = WebServer(prefs.port, prefs.accessToken, html, this).also { it.start() }
+            server = WebServer(prefs.port, html, this).also { it.start() }
             lastError = null
         } catch (e: Exception) {
             server = null
