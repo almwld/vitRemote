@@ -14,7 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.inputmethod.EditorInfo
+import android.view.View\nimport android.view.WindowInsets\nimport android.view.WindowInsetsController\nimport android.view.inputmethod.EditorInfo
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -71,6 +71,18 @@ class ControllerActivity : AppCompatActivity() {
         val display = dm.displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON }
         if (display == null) return url
         try {
+            findViewById<View>(R.id.controllerHeader).visibility = View.GONE
+            findViewById<View>(R.id.ipConnectRow).visibility = View.GONE
+            findViewById<View>(R.id.connectBluetooth).visibility = View.GONE
+            findViewById<View>(R.id.controllerRoot).setPadding(0, 0, 0, 0)
+            if (Build.VERSION.SDK_INT >= 30) {
+                window.insetsController?.hide(WindowInsets.Type.systemBars())
+                window.insetsController?.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
+            }
             startActivity(Intent(this, ControlsActivity::class.java),
                 ActivityOptions.makeBasic().setLaunchDisplayId(display.displayId).toBundle())
             return url + if (url.contains("?")) "&layout=display" else "?layout=display"
