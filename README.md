@@ -2,7 +2,7 @@
 
 # vitRemote
 
-**View and control your Android phone from any web browser on your local network — with low-latency H.264 video and real-time touch.**
+**View and control another Android phone inside vitRemote — over Wi-Fi/IP or directly over Bluetooth, with low-latency H.264 video and real-time touch.**
 
 No root · No ADB · No desktop app · No cloud · ~1.4 MB APK
 
@@ -57,6 +57,8 @@ the screen stream.
 | 📸 **Screenshot** | Full-resolution capture (Android 11+) or the current video frame |
 | 📊 **Device info** | Model, Android version, battery, RAM, storage, volume, IP, uptime, stream statistics |
 | 🌐 **IP-only LAN access** | No PIN or token; HTTP/WebSocket on port 8080 inside a trusted private network |
+| 🔵 **Bluetooth-only link** | Paired-phone RFCOMM tunnel carries screen video and control without Wi-Fi |
+| 📱 **Dual-screen controller** | Full-screen remote phone view on the main display and a separate lower-screen control deck |
 | 🪶 **Lightweight** | ~0 % CPU while idle, nothing captured when nobody is watching, ~6 KB gzipped web UI |
 
 ## How it works
@@ -69,6 +71,7 @@ the screen stream.
 │        → SPS rewrite (no frame reordering)    │ ───────► │   or MSE + fMP4 muxer    │
 │        → per-viewer queue (drops stale frames)│    WS    │ → <canvas>/<video>      │
 │                                               │          │                          │
+│ Bluetooth RFCOMM ↔ loopback TCP tunnel         │   bytes  │ same HTTP + WebSocket    │
 │ AccessibilityService                          │   text   │ pointer / keyboard events│
 │   dispatchGesture (continued strokes),        │ ◄─────── │ "d:x,y" "m:x,y" "a:home" │
 │   global actions, ACTION_SET_TEXT             │    WS    │                          │
@@ -100,6 +103,18 @@ the screen stream.
    then tap **Connect**. vitRemote rejects the controller phone's own local IP.
 5. The target user must approve Android screen capture when prompted.
 
+### Bluetooth without Wi-Fi
+
+1. Pair the two phones in Android Bluetooth settings first.
+2. On the target phone, keep **Web server** enabled and tap **Enable Bluetooth receiver (target phone)**.
+3. On the controller phone, tap **Connect using Bluetooth (no Wi-Fi)** and select the paired target.
+4. The app carries HTTP/WebSocket, H.264 frames, and control commands over an RFCOMM tunnel.
+   Bluetooth throughput is lower than Wi-Fi; Auto mode uses a reduced 360p / 600 kbps / 20 fps profile.
+
+If the controller phone exposes a secondary display, vitRemote opens the remote phone view full-screen
+on the main display and a compact Back/Home/Recents/Power/Volume deck on the secondary display.
+On a single display, the video and controls remain together; use the expand icon to fill the display.
+
 The server uses port **8080 only**. Configure a DHCP reservation on the Wi-Fi router if the
 target needs to keep the same IP address; the app cannot guarantee a fixed IP across networks.
 The controller and target must have different IP addresses.
@@ -124,7 +139,8 @@ The controller and target must have different IP addresses.
 | Screen capture (MediaProjection) | Video stream of the screen | ✅ (asked on first view) |
 | Screen lock (device admin) | Turn the screen off from the web on **Android < 9** only | Optional |
 | Unrestricted battery | Keep the service alive in the background | Recommended |
-| Notifications | Foreground-service notification while streaming | Optional |
+| Notifications | Foreground-service notification while streaming or using Bluetooth transport | Optional |
+| Bluetooth Connect | Connect to an already-paired phone through RFCOMM without Wi-Fi | Required for Bluetooth mode |
 | Internet / Wi-Fi state | Local web server and showing the LAN address | ✅ |
 
 vitRemote collects no data and never connects to the internet. The web page loads only the
@@ -172,7 +188,10 @@ The APK is written to `app/build/outputs/apk/release/app-release.apk`.
 ```
 app/src/main/
 ├── java/com/vvtool/vitremote/
-│   ├── MainActivity.kt        # Minimal Material 3 UI: status, IP address, permissions, device info
+│   ├── MainActivity.kt        # Status, target IP, permissions, Bluetooth receiver, device info
+│   ├── ControllerActivity.kt  # In-app IP/Bluetooth controller and full-screen viewer
+│   ├── ControlsActivity.kt    # Compact secondary-display control deck
+│   ├── BluetoothTunnelService.kt # RFCOMM tunnel for HTTP/WebSocket video and input
 │   ├── RemoteService.kt       # AccessibilityService: command handling, real-time gestures, JPEG fallback
 │   ├── CaptureService.kt      # MediaProjection → hardware H.264 encoder (foreground service)
 │   ├── ProjectionActivity.kt  # Transparent activity that requests screen-capture consent
@@ -217,6 +236,7 @@ Binary messages start with a type byte:
 ## Network exposure and security
 
 - The requested IP-only mode has **no PIN, password, token, or other authentication**.
+- Bluetooth mode uses Android secure RFCOMM connections to already-bonded devices; protect the Bluetooth pairing relationship and remove untrusted bonds.
 - Control traffic uses plain HTTP/WebSocket on port 8080 and is not encrypted.
 - Use only on a trusted private LAN or a private VPN. Anyone who can reach the target's port
   can view/control it within the permissions granted to vitRemote.
