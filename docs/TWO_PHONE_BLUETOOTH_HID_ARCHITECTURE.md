@@ -1,0 +1,72 @@
+# Two-phone and Bluetooth HID architecture
+
+Status: implementation plan for `feat/persistent-remote-access`. This document is a design contract, not a claim that Bluetooth HID or phone-to-phone discovery is already implemented.
+
+## Product behavior
+
+Install vitRemote on both Android phones. Either phone can be selected as:
+
+- **Controller**: discovers/connects to a target, displays its live stream, and sends input.
+- **Target**: exposes a protected control endpoint, requests user-approved screen capture, streams H.264, and receives input commands.
+
+The role is a runtime choice, not a build flavor and not a permanent Motorola/LG assignment. A phone may switch roles after stopping its current session. Do not start a second capture projection or a second control server when switching.
+
+## Separate the three transports
+
+1. **Video**: MediaProjection -> MediaCodec H.264 -> authenticated vitRemote session -> decoder on controller. Keep this independent from input transport.
+2. **Network control**: authenticated, encrypted session for device discovery/handshake, session state, touch/keyboard commands, telemetry, and fallback when Bluetooth is unavailable. LAN is supported; remote networks require a VPN such as WireGuard/Tailscale or a hardened relay. Never expose the current HTTP control port directly to the public internet.
+3. **Bluetooth HID**: optional local input bridge. The controller phone registers as a Bluetooth HID *device* using Android `BluetoothHidDevice`; the target phone is the HID *host* through its system Bluetooth stack. HID carries keyboard/mouse reports only; it does not carry video, capture screen pixels, or grant unrestricted Android control.
+
+## Bluetooth HID constraints
+
+- Android `BluetoothHidDevice` is available from API 28, but API availability does not guarantee that every OEM build supports or reliably exposes the profile. Check adapter/profile availability at runtime and report a clear unsupported state.
+- On Android 12+ request the applicable Nearby Devices runtime permission (`BLUETOOTH_CONNECT`); declare legacy Bluetooth permissions with appropriate maxSdk bounds for older releases. Do not request location unless a specific discovery implementation requires it.
+- Registration requires an active Bluetooth adapter and user-mediated pairing/connection. Handle profile proxy disconnects, adapter off/on, app backgrounding, unpairing, and role teardown.
+- HID sender must use a minimal, documented keyboard/mouse report descriptor, validate report ranges, and send only supported reports. Do not synthesize privileged system actions through HID.
+- A HID connection can be occupied by another keyboard/mouse app. If registration fails or the profile is busy, keep network input available and explain the fallback; do not repeatedly steal/re-register the profile.
+- Do not depend on Appground at runtime. It can be installed on the controller as an optional manual test/reference, but it is not needed on the target and must not compete with vitRemote's HID registration.
+
+## Session and security contract
+
+- Pair devices explicitly. Exchange a per-device identity and session secret through a user-confirmed pairing flow; do not reuse the six-digit local web PIN as a long-term cryptographic key.
+- Authenticate the peer before accepting input or starting a stream. Prefer an authenticated TLS/WebSocket transport for the first implementation; do not silently downgrade an internet session to plaintext.
+- Show the connected peer identity, active role, transport state (network/HID), and a visible Stop/Disconnect action.
+- Revoke session credentials on unpair. Rate-limit pairing attempts and reject replayed/expired pairing challenges.
+- Ask the target user for MediaProjection consent using the Android system prompt. Consent is not transferable between devices or across reboot.
+- AccessibilityService remains explicitly user-enabled. Explain the permissions and provide a network-input fallback when the service is disabled.
+- Keep the existing browser client working during the transition; do not break the current single-phone web-controller flow.
+
+## Proposed implementation sequence
+
+### Phase A — role/session foundation
+- Add a persisted role preference: `AUTO`, `CONTROLLER`, or `TARGET`; default to `AUTO` for backward compatibility.
+- Define a peer/session model with explicit lifecycle states: idle, discovering, pairing, connecting, streaming, reconnecting, stopping, failed.
+- Make target server startup and capture startup idempotent. Make controller mode avoid starting the target server unless the user explicitly enables target availability.
+- Add capability negotiation so older builds can still use the current browser protocol.
+
+### Phase B — phone-to-phone network control
+- Add secure peer pairing and device discovery for LAN.
+- Add a native controller screen with a peer list, connect/disconnect, live video surface, and touch/keyboard controls.
+- Reuse the existing H.264 capture pipeline and input command semantics; version the binary video config header rather than silently changing it for legacy clients.
+- Preserve browser access as a separate client type.
+
+### Phase C — optional Bluetooth HID
+- Add a `BluetoothHidController` component that owns the HID profile proxy, registration, descriptor, connection, report serialization, and teardown.
+- Add an explicit “Use Bluetooth keyboard/mouse” action on the controller. Never auto-register HID just because the app launches.
+- Map physical/virtual pointer and keyboard events to HID reports only while a paired target is connected.
+- Fall back to the authenticated network input channel when HID is unsupported, unavailable, or disconnected.
+- Ensure only one component in the app owns `BluetoothHidDevice` registration.
+
+### Phase D — device validation
+- Validate both role directions on two physical Android devices.
+- Test API 30 (LG WING) and API 34 (Motorola moto g play 2024) separately; record OEM/profile limitations instead of assuming support.
+- Validate: pairing, role reversal, H.264 first frame and sustained rendering, tap/drag/scroll, text entry, reconnect, Bluetooth off/on, app process death, MediaProjection revocation, and network loss.
+- Record browser/network counters (received, decoded, drawn, dropped, queue depth) and HID state. A successful APK build is not proof of device-level streaming or HID operation.
+
+## Acceptance criteria
+
+- Either phone can be selected as controller or target without reinstalling or changing APK variants.
+- A controller can view the target's H.264 stream while sending input; the two paths fail/recover independently.
+- When Bluetooth HID is available, the target receives ordinary keyboard/mouse input through the system HID host stack. When unavailable, vitRemote reports that fact and retains network input.
+- No claim of full Android control is made beyond the explicitly granted MediaProjection and Accessibility capabilities.
+- Existing browser control continues to work.
