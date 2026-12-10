@@ -145,6 +145,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
                     }
                     updateCapture()
                 }
+                'k' -> CaptureService.instance?.requestKeyFrame()
                 'p' -> c.send("{\"t\":\"pong\"}")
             }
         } catch (e: Exception) {
@@ -176,6 +177,13 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
                 "capture" to captureMode(),
                 "video" to (CaptureService.instance != null),
                 "encMs" to (CaptureService.instance?.encMs?.toInt() ?: 0),
+                "vEnc" to (CaptureService.instance?.encodedFrames ?: 0L),
+                "vBytes" to (CaptureService.instance?.encodedBytes ?: 0L),
+                "vCodecErr" to (CaptureService.instance?.codecErrors ?: 0),
+                "vErr" to (CaptureService.instance?.lastCodecError ?: ""),
+                "vSent" to (server?.clients?.sumOf { it.videoSentFrames } ?: 0L),
+                "vDrop" to (server?.clients?.sumOf { it.videoDroppedFrames } ?: 0L),
+                "vQueue" to (server?.clients?.sumOf { it.videoQueueDepth } ?: 0),
                 "touch" to (Build.VERSION.SDK_INT >= 26),
                 "w" to sz.x, "h" to sz.y,
                 "ver" to (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "" })
