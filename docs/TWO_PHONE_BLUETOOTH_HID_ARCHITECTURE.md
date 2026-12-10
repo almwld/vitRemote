@@ -1,6 +1,6 @@
 # Two-phone and Bluetooth HID architecture
 
-Status: implementation plan for `feat/persistent-remote-access`. This document is a design contract, not a claim that Bluetooth HID or phone-to-phone discovery is already implemented.
+Status: partially implemented on `feat/persistent-remote-access`. The PIN-free capability-link flow, embedded controller WebView entry point, and critical-battery encoder pause are implemented in source. Native peer discovery, QR/mutual pairing, Bluetooth HID, and a fully native video/control surface remain planned and are not claimed as complete.
 
 ## Product behavior
 
@@ -46,7 +46,11 @@ The role is a runtime choice, not a build flavor and not a permanent Motorola/LG
 
 ## Proposed implementation sequence
 
-### Phase A — role/session foundation
+### Phase A — role/session foundation (partially complete)
+- Implemented: a persisted 256-bit access-link token replaces the legacy PIN; the browser client connects automatically from the link.
+- Implemented: an in-app controller WebView can open the target's existing H.264/control page.
+- Implemented: the target encoder pauses at 1% unplugged and may resume when charging / above the threshold.
+- Remaining: runtime role model, mutual pairing, native peer list/discovery, and explicit session lifecycle.
 - Add a persisted role preference: `AUTO`, `CONTROLLER`, or `TARGET`; default to `AUTO` for backward compatibility.
 - Define a peer/session model with explicit lifecycle states: idle, discovering, pairing, connecting, streaming, reconnecting, stopping, failed.
 - Make target server startup and capture startup idempotent. Make controller mode avoid starting the target server unless the user explicitly enables target availability.
