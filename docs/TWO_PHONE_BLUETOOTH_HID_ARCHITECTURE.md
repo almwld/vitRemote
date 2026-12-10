@@ -25,6 +25,12 @@ The role is a runtime choice, not a build flavor and not a permanent Motorola/LG
 - At 1% battery while unplugged, vitRemote releases the H.264 encoder to reduce power draw while retaining the control service where Android allows it. Charging or rising above the threshold permits a later stream request to start encoding again. Android may shut down before this can be sustained.
 - The controller's in-app WebView uses the existing web control client and its reconnect/backoff logic. This is an embedded client, not yet a fully native peer-discovery/pairing implementation.
 
+## LG WING dual-screen support
+
+- The main vitRemote dashboard detects an active non-default Android display through `DisplayManager`. When one is present, it exposes an **Open controller on [display name]** action.
+- The action launches `ControllerActivity` on the secondary display with `ActivityOptions.setLaunchDisplayId`, leaving the main dashboard on the primary display. The controller WebView can therefore render the remote phone on the LG WING second screen while the main screen remains available for status/settings.
+- This is an Android multi-display launch path, not a pixel mirror of the LG screen. If the LG firmware does not expose the secondary panel as an active Android display, the action remains hidden. Validate on physical LG WING hardware before claiming OEM support.
+
 ## Bluetooth HID constraints
 
 - Android `BluetoothHidDevice` is available from API 28, but API availability does not guarantee that every OEM build supports or reliably exposes the profile. Check adapter/profile availability at runtime and report a clear unsupported state.
@@ -50,7 +56,8 @@ The role is a runtime choice, not a build flavor and not a permanent Motorola/LG
 - Implemented: an unauthenticated IP-only LAN endpoint replaces the PIN/token flow; the controller enters the target IPv4 address and connects on port 8080.
 - Implemented: an in-app controller WebView can open the target's existing H.264/control page.
 - Implemented: the target encoder pauses at 1% unplugged and may resume when charging / above the threshold.
-- Remaining: runtime role model, mutual pairing, native peer list/discovery, and explicit session lifecycle.
+- Remaining: runtime role model, mutual pairing, native peer list/discovery, explicit session lifecycle, and Bluetooth-only screen/video transport.
+- The LG WING secondary-display controller launch is implemented; device-level validation on the LG WING is still required.
 - Add a persisted role preference: `AUTO`, `CONTROLLER`, or `TARGET`; default to `AUTO` for backward compatibility.
 - Define a peer/session model with explicit lifecycle states: idle, discovering, pairing, connecting, streaming, reconnecting, stopping, failed.
 - Make target server startup and capture startup idempotent. Make controller mode avoid starting the target server unless the user explicitly enables target availability.
@@ -62,14 +69,20 @@ The role is a runtime choice, not a build flavor and not a permanent Motorola/LG
 - Reuse the existing H.264 capture pipeline and input command semantics; version the binary video config header rather than silently changing it for legacy clients.
 - Preserve browser access as a separate client type.
 
-### Phase C — optional Bluetooth HID
+### Phase C — Bluetooth-only media transport (not yet implemented)
+- Bluetooth pairing alone is not a media transport. The existing LAN WebSocket/WebView client cannot connect over RFCOMM by itself.
+- Add a dedicated RFCOMM (SPP) session with framed control messages and H.264 access units, plus a native controller decoder/render surface. Do not label Bluetooth HID as screen streaming.
+- Keep the IP/WebSocket transport as a separate selectable mode; Bluetooth-only must work with Wi-Fi disabled and must report unsupported/low-throughput states honestly.
+- Validate throughput, latency, reconnect, MTU/framing, Android 11/API 30, Android 14/API 34, and OEM Bluetooth profile behavior on physical devices.
+
+### Phase D — optional Bluetooth HID
 - Add a `BluetoothHidController` component that owns the HID profile proxy, registration, descriptor, connection, report serialization, and teardown.
 - Add an explicit “Use Bluetooth keyboard/mouse” action on the controller. Never auto-register HID just because the app launches.
 - Map physical/virtual pointer and keyboard events to HID reports only while a paired target is connected.
 - Fall back to the network input channel when HID is unsupported, unavailable, or disconnected.
 - Ensure only one component in the app owns `BluetoothHidDevice` registration.
 
-### Phase D — device validation
+### Phase E — device validation
 - Validate both role directions on two physical Android devices.
 - Test API 30 (LG WING) and API 34 (Motorola moto g play 2024) separately; record OEM/profile limitations instead of assuming support.
 - Validate: pairing, role reversal, H.264 first frame and sustained rendering, tap/drag/scroll, text entry, reconnect, Bluetooth off/on, app process death, MediaProjection revocation, and network loss.
