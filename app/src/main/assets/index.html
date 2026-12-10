@@ -134,17 +134,17 @@ const P={ms:null,sb:null,queue:[],ready:false,key:false,seq:1,dts:0,dur:33,last:
 if(vid.requestVideoFrameCallback){const cb=(now,m)=>{const k=Math.round(m.mediaTime*1000),t0=P.arr[k];if(t0){lat(m.expectedDisplayTime-t0);delete P.arr[k]}vid.requestVideoFrameCallback(cb)};vid.requestVideoFrameCallback(cb)}
 function hex(n){return n.toString(16).padStart(2,'0')}
 // WebCodecs (lowest latency) is only exposed on secure origins: localhost / https
-const WC={dec:null,csd:null,key:false,ts:0,arr:new Map(),error:''};
+const WC={dec:null,csd:null,key:false,ts:0,arr:new Map(),error:'',fps:30};
 let rxFrames=0,decodedFrames=0,mseAppends=0,configCount=0,queueDrops=0;
 let latSum=0,latN=0;const lat=v=>{if(v>=0&&v<5000){latSum+=v;latN++}};
 function onConfig(d){
  configCount++;
- const w=d[1]<<8|d[2],h=d[3]<<8|d[4];let sps,pps;
- for(const n of nalus(d.subarray(5))){const t=n[0]&31;if(t==7)sps=n;else if(t==8)pps=n}
+ const w=d[1]<<8|d[2],h=d[3]<<8|d[4],fps=Math.max(5,Math.min(60,(d[5]<<8|d[6])||30));let sps,pps;
+ for(const n of nalus(d.subarray(7))){const t=n[0]&31;if(t==7)sps=n;else if(t==8)pps=n}
  if(!sps||!pps)return;
  if(window.VideoDecoder){
   try{WC.dec&&WC.dec.close()}catch(e){}
-  WC.csd=d.subarray(5).slice();WC.key=false;
+  WC.csd=d.subarray(7).slice();WC.fps=fps;WC.ts=0;WC.arr.clear();WC.key=false;
   WC.error='';
   WC.dec=new VideoDecoder({output:f=>{const t0=WC.arr.get(f.timestamp);if(t0){lat(performance.now()-t0);WC.arr.delete(f.timestamp)}if(cv.width!=f.displayWidth||cv.height!=f.displayHeight){cv.width=f.displayWidth;cv.height=f.displayHeight}cx.drawImage(f,0,0);decodedFrames++;f.close()},error:e=>{WC.error=e.message||String(e);snack('H.264 decode error: '+WC.error);try{WC.dec&&WC.dec.close()}catch(_){}WC.dec=null;WC.key=false;send('k')}});
   WC.dec.configure({codec:`avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}`,optimizeForLatency:true});
@@ -154,7 +154,7 @@ function onConfig(d){
  const mime=`video/mp4; codecs="avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}"`;
  if(!MediaSource.isTypeSupported(mime)){P.error='Unsupported MIME: '+mime;snack('Browser cannot play H.264');return}
  P.error='';
- Object.assign(P,{queue:[initSeg(sps,pps,w,h)],ready:false,key:false,seq:1,dts:0,dur:33,w,h,arr:{}});
+ Object.assign(P,{queue:[initSeg(sps,pps,w,h)],ready:false,key:false,seq:1,dts:0,dur:Math.max(1,Math.round(1000/fps)),w,h,arr:{},error:''});
  const ms=new MediaSource();P.ms=ms;
  vid.src=URL.createObjectURL(ms);
  ms.addEventListener('sourceopen',()=>{
@@ -179,7 +179,7 @@ function onFrame(d){
   }
   WC.key=true;
   const data=key?cat([WC.csd,d.subarray(2)]):d.subarray(2);
-  const ts=(WC.ts+=16666);WC.arr.set(ts,performance.now());if(WC.arr.size>120)WC.arr.clear();
+  const ts=(WC.ts+=Math.round(1000000/WC.fps));WC.arr.set(ts,performance.now());if(WC.arr.size>120)WC.arr.clear();
   try{WC.dec.decode(new EncodedVideoChunk({type:key?'key':'delta',timestamp:ts,data}))}
   catch(e){WC.error=e.message||String(e);snack('H.264 decode error: '+WC.error);WC.key=false;send('k')}
   frames++;bytes+=d.length;showMode('canvas');return;
