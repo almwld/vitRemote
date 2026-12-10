@@ -39,7 +39,17 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var alive = false
     @Volatile private var surface: Surface? = null
     private val writeLock = Any()
-    private val remoteControlReceiver = object : BroadcastReceiver() {\n        override fun onReceive(context: android.content.Context?, intent: Intent?) {\n            val command = intent?.getStringExtra("command") ?: return\n            if (command == "ui:close") { finish(); return }\n            if (command == "ui:fullscreen") {\n                window.decorView.systemUiVisibility = if (window.decorView.systemUiVisibility == 0)\n                    (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY) else 0\n            } else sendText(command)\n        }\n    }\n    private var frameIndex = 0L
+    private val remoteControlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            val command = intent?.getStringExtra("command") ?: return
+            if (command == "ui:close") { finish(); return }
+            if (command == "ui:fullscreen") {
+                window.decorView.systemUiVisibility = if (window.decorView.systemUiVisibility == 0)
+                    (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY) else 0
+            } else sendText(command)
+        }
+    }
+    private var frameIndex = 0L
     private var displayOnly = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,7 +58,9 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         buildUi()
         surfaceView.holder.addCallback(this)
         val filter = IntentFilter(ControllerActivity.ACTION_REMOTE_CONTROL)
-        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(remoteControlReceiver, filter, RECEIVER_NOT_EXPORTED)\n        else @Suppress("DEPRECATION") registerReceiver(remoteControlReceiver, filter)\n    }
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(remoteControlReceiver, filter, RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") registerReceiver(remoteControlReceiver, filter)
+    }
 
     private fun buildUi() {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(8, 16, 22)) }
@@ -110,7 +122,14 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
                 output = BufferedOutputStream(s.getOutputStream())
                 val keyBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
                 val key = Base64.getEncoder().encodeToString(keyBytes)
-                output!!.write(("GET /ws HTTP/1.1\r\nHost: $host:$port\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\n\r\n").toByteArray())
+                output!!.write(("GET /ws HTTP/1.1\r
+Host: $host:$port\r
+Upgrade: websocket\r
+Connection: Upgrade\r
+Sec-WebSocket-Key: $key\r
+Sec-WebSocket-Version: 13\r
+\r
+").toByteArray())
                 output!!.flush()
                 val response = readHttpHeaders(input!!)
                 check(response.startsWith("HTTP/1.1 101")) { "تعذر فتح قناة البث" }
@@ -293,4 +312,8 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         decoder = null
     }
 
-    override fun onDestroy() {\n        try { unregisterReceiver(remoteControlReceiver) } catch (_: Exception) {}\n        closeConnection(); super.onDestroy()\n    }\n}
+    override fun onDestroy() {
+        try { unregisterReceiver(remoteControlReceiver) } catch (_: Exception) {}
+        closeConnection(); super.onDestroy()
+    }
+}
