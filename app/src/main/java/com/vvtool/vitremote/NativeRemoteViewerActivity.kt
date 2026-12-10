@@ -63,7 +63,7 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         displayOnly = intent.getStringExtra("url")?.contains("layout=display") == true
         buildUi()
         surfaceView.holder.addCallback(this)
-        val filter = IntentFilter(ControllerActivity.ACTION_REMOTE_CONTROL)
+        val filter = IntentFilter(ControllerActivity.ACTION_VIEWER_CONTROL)
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(remoteControlReceiver, filter, RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(remoteControlReceiver, filter)
     }
