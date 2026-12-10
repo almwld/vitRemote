@@ -94,7 +94,10 @@ class BluetoothTunnelService : Service() {
             while (!closed.get()) {
                 val remote = try { server.accept() } catch (_: Exception) { break }
                 sockets.add(remote)
-                Thread({ bridge(remote, Socket("127.0.0.1", 8080)) }, "vit-bt-peer").start()
+                Thread({
+                    try { bridge(remote, Socket("127.0.0.1", 8080)) }
+                    catch (_: Exception) { try { remote.close() } catch (_: Exception) {}; sockets.remove(remote) }
+                }, "vit-bt-peer").start()
             }
         } catch (_: Exception) {
             stopSelf()
