@@ -45,7 +45,11 @@ class ControllerActivity : AppCompatActivity() {
     private val controlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val command = intent?.getStringExtra("command") ?: return
-            if (command == "ui:close") { finish(); return }
+            if (command == "ui:close") {
+                sendBroadcast(Intent(ACTION_VIEWER_CONTROL).setPackage(packageName).putExtra("command", command))
+                finish()
+                return
+            }
             sendBroadcast(Intent(ACTION_VIEWER_CONTROL).setPackage(packageName).putExtra("command", command))
         }
     }
