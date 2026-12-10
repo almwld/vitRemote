@@ -1,9 +1,13 @@
 name: Android build
 
 on:
+  push:
+    branches:
+      - feat/qr-device-pairing
   pull_request:
     branches:
       - main
+      - feat/persistent-remote-access
   workflow_dispatch:
 
 permissions:

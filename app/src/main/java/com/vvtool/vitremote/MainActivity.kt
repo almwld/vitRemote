@@ -11,6 +11,8 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.BatteryManager
@@ -25,6 +27,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -34,6 +37,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 
 class MainActivity : AppCompatActivity() {
 
@@ -45,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private val admin by lazy { ComponentName(this, AdminReceiver::class.java) }
     private val dpm by lazy { getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager }
     private lateinit var info: LinearLayout
+    private var lastQrPayload: String? = null
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { refresh(); ui.postDelayed(this, 2000) }
@@ -149,7 +155,7 @@ class MainActivity : AppCompatActivity() {
         refresh()
     }
 
-    private fun urls() = Prefs.localIps().map { "http://$it:8080/" }
+    private fun urls() = (Prefs.wifiIp()?.let { listOf(it) } ?: Prefs.localIps()).map { "http://$it:8080/" }
 
     private fun a11yEnabled(): Boolean {
         val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
@@ -180,17 +186,44 @@ class MainActivity : AppCompatActivity() {
             !running -> (RemoteService.lastError?.let { "Port busy" } ?: "Starting") to false
             else -> (if (svc!!.clientCount > 0) "${svc.clientCount} connected" else "Ready") to true
         }
-        findViewById<TextView>(R.id.status).text = status
+        findViewById<TextView>(R.id.status).text = if (!a11y) "Enable accessibility to show QR and receive control" else status
         findViewById<View>(R.id.dot).background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL; setColor(getColor(if (ok) R.color.ok else R.color.bad))
         }
 
         findViewById<TextView>(R.id.url).text = urls().firstOrNull() ?: "No network"
+
+        // The QR contains only the target LAN endpoint; it carries no credentials.
+        val targetHost = Prefs.wifiIp() ?: Prefs.localIps().firstOrNull()
+        val qrView = findViewById<ImageView>(R.id.targetQr)
+        val qrCard = findViewById<View>(R.id.targetQrCard)
+        if (targetHost.isNullOrBlank() || !ok) {
+            qrCard.visibility = View.GONE
+            qrView.visibility = View.GONE
+            lastQrPayload = null
+        } else {
+            qrCard.visibility = View.VISIBLE
+            qrView.visibility = View.VISIBLE
+            val payload = "vitremote://connect?host=$targetHost&port=8080&transport=wifi&v=1"
+            if (payload != lastQrPayload) {
+                try {
+                    val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 720, 720)
+                    val pixels = IntArray(matrix.width * matrix.height)
+                    for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+                        pixels[y * matrix.width + x] = if (matrix[x, y]) Color.BLACK else Color.WHITE
+                    }
+                    qrView.setImageBitmap(Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888))
+                    lastQrPayload = payload
+                } catch (_: Exception) {
+                    qrView.visibility = View.GONE
+                }
+            }
+        }
         findViewById<MaterialButton>(R.id.btnBluetoothServer).text =
             if (BluetoothTunnelService.runningMode == "server") "Stop Bluetooth receiver" else "Enable Bluetooth receiver (target phone)"
         
 
-        btnA11y.text = if (a11y) "On" else "Enable"
+        btnA11y.text = if (a11y) "On" else "Enable required service"
         btnA11y.isEnabled = !a11y
         swCapture.isChecked = CaptureService.instance != null
         val bat = batteryOk()

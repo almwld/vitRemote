@@ -14,6 +14,15 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putBoolean("enabled", v).apply()
 
     companion object {
+        fun wifiIp(): String? = try {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback && (it.name.startsWith("wlan", true) || it.displayName.contains("wifi", true)) }
+                .flatMap { it.inetAddresses.toList() }
+                .filterIsInstance<Inet4Address>()
+                .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                ?.hostAddress
+        } catch (_: Exception) { null }
+
         fun localIps(): List<String> = try {
             NetworkInterface.getNetworkInterfaces().toList()
                 .filter { it.isUp && !it.isLoopback }

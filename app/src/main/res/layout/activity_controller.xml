@@ -130,6 +130,25 @@
                 android:text="Direct local connection · Port 8080"
                 android:textAppearance="?attr/textAppearanceBodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/scanQr"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:text="Scan target QR code"
+                android:textAllCaps="false"
+                app:cornerRadius="13dp"
+                app:icon="@drawable/ic_network_node"
+                app:iconGravity="textStart" />
+
+            <com.journeyapps.barcodescanner.DecoratedBarcodeView
+                android:id="@+id/qrScanner"
+                android:layout_width="match_parent"
+                android:layout_height="250dp"
+                android:layout_marginTop="10dp"
+                android:visibility="gone" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
@@ -189,11 +208,4 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <WebView
-        android:id="@+id/controllerWeb"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="12dp"
-        android:layout_weight="1"
-        android:background="@android:color/transparent" />
 </LinearLayout>
