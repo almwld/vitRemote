@@ -7,6 +7,7 @@
     android:padding="12dp">
 
     <TextView
+        android:id="@+id/controllerHeader"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="Connect to target phone by IP"
@@ -14,6 +15,7 @@
         android:paddingBottom="8dp" />
 
     <LinearLayout
+        android:id="@+id/ipConnectRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
