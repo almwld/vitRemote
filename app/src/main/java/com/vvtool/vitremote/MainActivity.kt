@@ -196,10 +196,13 @@ class MainActivity : AppCompatActivity() {
         // The QR contains only the target LAN endpoint; it carries no credentials.
         val targetHost = Prefs.localIps().firstOrNull()
         val qrView = findViewById<ImageView>(R.id.targetQr)
-        if (targetHost.isNullOrBlank()) {
+        val qrCard = findViewById<View>(R.id.targetQrCard)
+        if (targetHost.isNullOrBlank() || !ok) {
+            qrCard.visibility = View.GONE
             qrView.visibility = View.GONE
             lastQrPayload = null
         } else {
+            qrCard.visibility = View.VISIBLE
             qrView.visibility = View.VISIBLE
             val payload = "vitremote://connect?host=$targetHost&port=8080&transport=wifi&v=1"
             if (payload != lastQrPayload) {
