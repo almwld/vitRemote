@@ -73,7 +73,7 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(8, 16, 22)) }
         surfaceView = SurfaceView(this)
         root.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
-        remoteImage = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.BLACK) }
+        remoteImage = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.BLACK); visibility = View.GONE; isClickable = false; isFocusable = false }
         root.addView(remoteImage, FrameLayout.LayoutParams(-1, -1))
         status = TextView(this).apply {
             text = "1/4 · جاري اكتشاف الجهاز…\n2/4 · فحص قناة الاتصال\n3/4 · انتظار صلاحية مشاركة الشاشة\n4/4 · تجهيز العرض والتحكم"
@@ -269,7 +269,7 @@ Sec-WebSocket-Version: 13\r
         try {
             val bitmap = BitmapFactory.decodeByteArray(data, 1, data.size - 1) ?: return
             sourceWidth = bitmap.width; sourceHeight = bitmap.height
-            runOnUiThread { remoteImage.setImageBitmap(bitmap); remoteImage.visibility = View.VISIBLE; surfaceView.visibility = View.GONE }
+            runOnUiThread { remoteImage.setImageBitmap(bitmap); remoteImage.visibility = View.VISIBLE }
             setStatus("1/4 ✓ الاتصال جاهز\n2/4 ✓ تم استلام صورة الجهاز\n3/4 … بانتظار موافقة مشاركة الشاشة\n4/4 … العرض المؤقت يعمل")
         } catch (_: Exception) {}
     }
