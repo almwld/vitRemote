@@ -28,8 +28,8 @@ The role is a runtime choice, not a build flavor and not a permanent Motorola/LG
 
 ## Session and security contract
 
-- Pair devices explicitly. Exchange a per-device identity and session secret through a user-confirmed pairing flow; do not reuse the six-digit local web PIN as a long-term cryptographic key.
-- Authenticate the peer before accepting input or starting a stream. Prefer an authenticated TLS/WebSocket transport for the first implementation; do not silently downgrade an internet session to plaintext.
+- The six-digit PIN is removed. The current browser bridge uses a persistent cryptographically random 256-bit capability token embedded in a shareable URL. Treat possession of that URL as access; this is transitional link-based authentication, not mutual device pairing or authenticated TLS.
+- Authenticate WebSocket sessions with the high-entropy URL token. LAN HTTP remains a transitional limitation: use a private VPN and never expose the port publicly. The native pairing flow must replace link possession with mutual device identity and authenticated TLS.
 - Show the connected peer identity, active role, transport state (network/HID), and a visible Stop/Disconnect action.
 - Revoke session credentials on unpair. Rate-limit pairing attempts and reject replayed/expired pairing challenges.
 - Ask the target user for MediaProjection consent using the Android system prompt. Consent is not transferable between devices or across reboot.
