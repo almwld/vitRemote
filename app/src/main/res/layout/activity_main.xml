@@ -224,6 +224,21 @@
                     app:iconPadding="10dp" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDualScreen"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:text="LG WING · Dual-screen mirror"
+                    android:textAllCaps="false"
+                    android:textSize="14sp"
+                    app:cornerRadius="14dp"
+                    app:icon="@drawable/ic_cast"
+                    app:iconGravity="textStart"
+                    app:iconPadding="10dp"
+                    app:iconTint="?attr/colorPrimary" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBluetoothServer"
                     style="?attr/materialButtonOutlinedStyle"
                     android:layout_width="match_parent"

@@ -56,6 +56,16 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         }
     }
     private var frameIndex = 0L
+    private var streamFps = 30
+    private var inputDrops = 0L
+    private var receivedFrames = 0L
+    private var decodedFrames = 0L
+    private var slowWindows = 0
+    private var healthyWindows = 0
+    private var qualityWidth = 720
+    private var lastQualityChangeMs = 0L
+    private var lastStatsMs = 0L
+    @Volatile private var awaitingKeyframe = false
     private var displayOnly = false
     private var connectionUrl: String? = null
 
@@ -154,7 +164,7 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
                 val response = readHttpHeaders(input!!)
                 check(response.startsWith("HTTP/1.1 101")) { "لم يستجب الجهاز على المنفذ 8080؛ تأكد من الشبكة وتشغيل vitRemote على الجهاز المستهدف" }
                 s.soTimeout = 0
-                sendText("V:720,2000,30")
+                sendText("V:720,1800,30")
                 sendText("i")
                 setStatus("1/4 ✓ تم الاتصال بالجهاز\n2/4 ✓ قناة التحكم جاهزة\n3/4 … بانتظار مشاركة الشاشة\n4/4 … تجهيز بث الشاشة الأصلي")
                 while (alive) {
@@ -277,29 +287,62 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         if (data.size < 8) return
         val width = ((data[1].toInt() and 255) shl 8) or (data[2].toInt() and 255)
         val height = ((data[3].toInt() and 255) shl 8) or (data[4].toInt() and 255)
-        val streamFps = ((data[5].toInt() and 255) shl 8) or (data[6].toInt() and 255)
+        val incomingFps = ((data[5].toInt() and 255) shl 8) or (data[6].toInt() and 255)
         val annex = data.copyOfRange(7, data.size)
         val nals = splitNals(annex)
         val sps = nals.firstOrNull { it.isNotEmpty() && (it[0].toInt() and 31) == 7 } ?: return
         val pps = nals.firstOrNull { it.isNotEmpty() && (it[0].toInt() and 31) == 8 } ?: return
         try {
             decoder?.stop(); decoder?.release()
-            val fmt = MediaFormat.createVideoFormat("video/avc", width, height).apply {
-                setByteBuffer("csd-0", ByteBuffer.wrap(byteArrayOf(0,0,0,1) + sps))
-                setByteBuffer("csd-1", ByteBuffer.wrap(byteArrayOf(0,0,0,1) + pps))
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, (width * height).coerceAtMost(8_000_000))
-                if (android.os.Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-            }
             val target = surface ?: return
             sourceWidth = width; sourceHeight = height
+            streamFps = incomingFps.coerceIn(5, 60)
             remoteImage.visibility = View.GONE; surfaceView.visibility = View.VISIBLE
-            decoder = MediaCodec.createDecoderByType("video/avc").apply {
-                configure(fmt, target, null, 0); start()
+            var codec = createPreferredAvcDecoder()
+            fun makeFormat(lowLatency: Boolean) = MediaFormat.createVideoFormat("video/avc", width, height).apply {
+                setByteBuffer("csd-0", ByteBuffer.wrap(byteArrayOf(0,0,0,1) + sps))
+                setByteBuffer("csd-1", ByteBuffer.wrap(byteArrayOf(0,0,0,1) + pps))
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, (width * height).coerceAtMost(4_000_000))
+                if (lowLatency && android.os.Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             }
+            try {
+                try {
+                    codec.configure(makeFormat(true), target, null, 0)
+                } catch (_: Exception) {
+                    try { codec.reset() } catch (_: Exception) {}
+                    codec.configure(makeFormat(false), target, null, 0)
+                }
+            } catch (hardwareFailure: Exception) {
+                try { codec.release() } catch (_: Exception) {}
+                codec = MediaCodec.createDecoderByType("video/avc")
+                codec.configure(makeFormat(false), target, null, 0)
+            }
+            decoder = codec
+            codec.start()
             frameIndex = 0
+            inputDrops = 0; receivedFrames = 0; decodedFrames = 0
+            slowWindows = 0; healthyWindows = 0
+            awaitingKeyframe = false
+            lastStatsMs = android.os.SystemClock.elapsedRealtime()
             videoReady = true
-            setStatus("1/4 ✓ الجهاز متصل\n2/4 ✓ قناة البث جاهزة\n3/4 ✓ مشاركة الشاشة مفعّلة\n4/4 ✓ بث مباشر · ${width}×${height} · ${streamFps.coerceIn(1,60)} إطار/ث")
+            setStatus("1/4 ✓ الجهاز متصل\n2/4 ✓ قناة البث جاهزة\n3/4 ✓ مشاركة الشاشة مفعّلة\n4/4 ✓ بث مباشر · ${width}×${height} · ${incomingFps.coerceIn(1,60)} إطار/ث")
         } catch (e: Exception) { setStatus("تعذر تشغيل مفكك الفيديو: ${e.message}") }
+    }
+
+    private fun createPreferredAvcDecoder(): MediaCodec {
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            val infos = android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).codecInfos
+            val preferred = infos.firstOrNull { info ->
+                val avc = info.supportedTypes.any { it.equals("video/avc", true) }
+                val hardware = if (android.os.Build.VERSION.SDK_INT >= 29) info.isHardwareAccelerated
+                    else !info.name.lowercase().let { it.contains("google") || it.contains("ffmpeg") || it.contains("software") }
+                !info.isEncoder && avc && hardware
+            }
+            if (preferred != null) {
+                try { return MediaCodec.createByCodecName(preferred.name) } catch (_: Exception) {}
+            }
+        }
+        return MediaCodec.createDecoderByType("video/avc")
     }
 
     private fun splitNals(bytes: ByteArray): List<ByteArray> {
@@ -323,24 +366,77 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
     private fun decodeFrame(data: ByteArray) {
         val codec = decoder ?: return
         if (data.size <= 2) return
+        receivedFrames++
+        val isKeyFrame = data.size > 1 && data[1].toInt() == 1
+        if (awaitingKeyframe && !isKeyFrame) return
+        if (isKeyFrame) awaitingKeyframe = false
         try {
-            val inputId = codec.dequeueInputBuffer(10000)
+            val inputId = codec.dequeueInputBuffer(0)
             if (inputId >= 0) {
-                val buf = codec.getInputBuffer(inputId) ?: return
-                buf.clear()
-                val payload = data.copyOfRange(2, data.size)
-                if (payload.size <= buf.remaining()) {
-                    buf.put(payload)
-                    codec.queueInputBuffer(inputId, 0, payload.size, frameIndex++ * 33333L, 0)
-                } else codec.queueInputBuffer(inputId, 0, 0, 0, 0)
+                val buf = codec.getInputBuffer(inputId)
+                if (buf != null) {
+                    buf.clear()
+                    val payload = data.copyOfRange(2, data.size)
+                    if (payload.size <= buf.remaining()) {
+                        buf.put(payload)
+                        val ptsUs = frameIndex++ * (1_000_000L / streamFps.coerceIn(5, 60))
+                        codec.queueInputBuffer(inputId, 0, payload.size, ptsUs, 0)
+                    } else {
+                        codec.queueInputBuffer(inputId, 0, 0, 0, 0)
+                        inputDrops++
+                        awaitingKeyframe = true
+                        sendText("k")
+                    }
+                } else inputDrops++
+            } else {
+                inputDrops++
+                awaitingKeyframe = true
+                if (inputDrops % 8L == 1L) sendText("k")
             }
+
             val info = MediaCodec.BufferInfo()
             var outId = codec.dequeueOutputBuffer(info, 0)
             while (outId >= 0) {
                 codec.releaseOutputBuffer(outId, true)
+                decodedFrames++
                 outId = codec.dequeueOutputBuffer(info, 0)
             }
-        } catch (_: Exception) {}
+            adaptStreamQuality()
+        } catch (_: Exception) { inputDrops++ }
+    }
+
+    private fun adaptStreamQuality() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastStatsMs < 1000) return
+        val rx = receivedFrames
+        val decoded = decodedFrames
+        val dropped = inputDrops
+        receivedFrames = 0; decodedFrames = 0; inputDrops = 0
+        lastStatsMs = now
+        if (rx < 5) return
+        val ratio = decoded.toFloat() / rx.coerceAtLeast(1)
+        if (ratio < 0.78f || dropped > 2) {
+            slowWindows++; healthyWindows = 0
+        } else if (ratio > 0.94f && dropped == 0L) {
+            healthyWindows++; slowWindows = 0
+        } else {
+            slowWindows = 0; healthyWindows = 0
+        }
+        if (now - lastQualityChangeMs < 5000) return
+
+        if (slowWindows >= 3) {
+            if (streamFps > 20) streamFps = (streamFps - 5).coerceAtLeast(20)
+            else if (streamFps > 12) streamFps = 12
+            else qualityWidth = (qualityWidth - 160).coerceAtLeast(480)
+            sendText("V:$qualityWidth,${if (qualityWidth <= 480) 700 else 1200},$streamFps")
+            lastQualityChangeMs = now; slowWindows = 0
+            setStatus("تكييف البث حسب قدرة الهاتف · ${qualityWidth}px · ${streamFps} FPS")
+        } else if (healthyWindows >= 15) {
+            streamFps = (streamFps + 5).coerceAtMost(30)
+            if (streamFps >= 30) qualityWidth = (qualityWidth + 160).coerceAtMost(720)
+            sendText("V:$qualityWidth,${if (qualityWidth >= 720) 1800 else 1200},$streamFps")
+            lastQualityChangeMs = now; healthyWindows = 0
+        }
     }
 
     private fun setStatus(value: String) = runOnUiThread { if (::status.isInitialized) status.text = value }

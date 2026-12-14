@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - feat/qr-device-pairing
+      - feat/lg-wing-dual-screen-mirror
   pull_request:
     branches:
       - main
       - feat/persistent-remote-access
+      - feat/qr-device-pairing
   workflow_dispatch:
 
 permissions:

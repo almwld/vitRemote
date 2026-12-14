@@ -160,27 +160,44 @@ class CaptureService : Service() {
         try { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } catch (_: Exception) {}
     }
 
-    private fun release() {
-        display?.release(); display = null
+    /**
+     * Release the encoder while optionally keeping the single VirtualDisplay bound to
+     * this MediaProjection token. Android 14+ does not allow creating another
+     * VirtualDisplay from the same projection session.
+     */
+    private fun releaseEncoder(keepDisplay: Boolean) {
+        if (keepDisplay) {
+            try { display?.setSurface(null) } catch (_: Exception) {}
+        } else {
+            try { display?.release() } catch (_: Exception) {}
+            display = null
+        }
         try { codec?.stop() } catch (_: Exception) {}
-        codec?.release(); codec = null
-        surface?.release(); surface = null
+        try { codec?.release() } catch (_: Exception) {}
+        codec = null
+        try { surface?.release() } catch (_: Exception) {}
+        surface = null
         config = null
         curKey = ""
     }
 
+    private fun release() = releaseEncoder(keepDisplay = false)
+
     private fun reconfigure() {
         val p = projection ?: return
-        if (wantW <= 0 || atCriticalBattery()) { release(); return }
+        // Pause video without destroying the projection's VirtualDisplay. This allows
+        // a later viewer to resume on the same consented session.
+        if (wantW <= 0 || atCriticalBattery()) {
+            releaseEncoder(keepDisplay = true)
+            return
+        }
         val sz = DeviceInfo.screenSize(this)
+        if (sz.x <= 0 || sz.y <= 0) return
         // Encoders want multiples of 16
         val tw = (minOf(wantW, sz.x) / 16 * 16).coerceAtLeast(160)
         val th = (sz.y.toLong() * tw / sz.x).toInt() / 16 * 16
         val key = "$tw:$th:$kbps:$fps"
-        if (key == curKey && codec != null) {
-            // Same encoder: just change bitrate on the fly if possible
-            return
-        }
+        if (key == curKey && codec != null) return
         if (codec != null && curKey.startsWith("$tw:$th:")) {
             try {
                 codec!!.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, kbps * 1000) })
@@ -188,22 +205,32 @@ class CaptureService : Service() {
                 return
             } catch (_: Exception) {}
         }
-        release()
-        val c = try { createEncoder(tw, th) } catch (e: Exception) {
+
+        // Keep the VirtualDisplay and replace only its encoder surface.
+        releaseEncoder(keepDisplay = true)
+        try {
+            val c = createEncoder(tw, th)
+            codec = c
+            curKey = key
+            val s = c.createInputSurface()
+            surface = s
+            c.start()
+            val existing = display
+            if (existing == null) {
+                display = p.createVirtualDisplay(
+                    "vitRemote", tw, th, resources.displayMetrics.densityDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, s, null, h
+                ) ?: throw IllegalStateException("MediaProjection returned no VirtualDisplay")
+            } else {
+                existing.resize(tw, th, resources.displayMetrics.densityDpi)
+                existing.setSurface(s)
+            }
+        } catch (e: Exception) {
             codecErrors++
             lastCodecError = e.message ?: e.toString()
-            RemoteService.instance?.notifyAll("err", "Video encoder error: ${lastCodecError}")
-            return
+            releaseEncoder(keepDisplay = true)
+            RemoteService.instance?.notifyAll("err", "Video capture start failed: $lastCodecError")
         }
-        codec = c
-        curKey = key
-        val s = c.createInputSurface()
-        surface = s
-        c.start()
-        display = p.createVirtualDisplay(
-            "vitRemote", tw, th, resources.displayMetrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, s, null, h
-        )
     }
 
     private fun atCriticalBattery(): Boolean {
@@ -269,7 +296,9 @@ class CaptureService : Service() {
                         codecErrors++
                         lastCodecError = e.diagnosticInfo ?: e.message ?: "Unknown MediaCodec error"
                         RemoteService.instance?.notifyAll("err", "H.264 encoder: $lastCodecError")
-                        release()
+                        // Keep the one VirtualDisplay attached to this projection;
+                        // rebuild only the failed encoder and bind its new Surface.
+                        releaseEncoder(keepDisplay = true)
                         reconfigure()
                     }
                 }
