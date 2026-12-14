@@ -417,7 +417,7 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         val ratio = decoded.toFloat() / rx.coerceAtLeast(1)
         if (ratio < 0.78f || dropped > 2) {
             slowWindows++; healthyWindows = 0
-        } else if (ratio > 0.94f && dropped == 0) {
+        } else if (ratio > 0.94f && dropped == 0L) {
             healthyWindows++; slowWindows = 0
         } else {
             slowWindows = 0; healthyWindows = 0
