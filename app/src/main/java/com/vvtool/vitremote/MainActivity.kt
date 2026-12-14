@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity() {
 
         info = findViewById(R.id.info)
         findViewById<MaterialButton>(R.id.btnController).setOnClickListener { startActivity(Intent(this, ControllerActivity::class.java)) }
+        findViewById<MaterialButton>(R.id.btnDualScreen).setOnClickListener { startActivity(Intent(this, DualScreenActivity::class.java)) }
         findViewById<MaterialButton>(R.id.btnBluetoothServer).setOnClickListener { toggleBluetoothServer() }
 
         btnA11y = findViewById(R.id.btnA11y)
