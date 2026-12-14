@@ -160,18 +160,39 @@ class CaptureService : Service() {
         try { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } catch (_: Exception) {}
     }
 
-    private fun release() {
-        display?.release(); display = null
+    /**
+     * Release the encoder while optionally keeping the one VirtualDisplay owned by
+     * this MediaProjection token. Android 14 (API 34) permits only one
+     * createVirtualDisplay() call per projection session. Detaching a viewer must
+     * therefore detach the Surface, not release and recreate the VirtualDisplay.
+     */
+    private fun releaseEncoder(keepDisplay: Boolean = true) {
+        if (keepDisplay) {
+            try { display?.setSurface(null) } catch (_: Exception) {}
+        } else {
+            try { display?.setSurface(null) } catch (_: Exception) {}
+            try { display?.release() } catch (_: Exception) {}
+            display = null
+        }
         try { codec?.stop() } catch (_: Exception) {}
-        codec?.release(); codec = null
-        surface?.release(); surface = null
+        try { codec?.release() } catch (_: Exception) {}
+        codec = null
+        try { surface?.release() } catch (_: Exception) {}
+        surface = null
         config = null
         curKey = ""
     }
 
+    /** Fully release resources when the projection itself ends. */
+    private fun release() = releaseEncoder(keepDisplay = false)
+
     private fun reconfigure() {
         val p = projection ?: return
-        if (wantW <= 0 || atCriticalBattery()) { release(); return }
+        if (wantW <= 0 || atCriticalBattery()) {
+            // Keep the projection's sole VirtualDisplay alive for the next viewer.
+            releaseEncoder(keepDisplay = true)
+            return
+        }
         val sz = DeviceInfo.screenSize(this)
         // Encoders want multiples of 16
         val tw = (minOf(wantW, sz.x) / 16 * 16).coerceAtLeast(160)
@@ -188,22 +209,35 @@ class CaptureService : Service() {
                 return
             } catch (_: Exception) {}
         }
-        release()
-        val c = try { createEncoder(tw, th) } catch (e: Exception) {
+        // Replace only the encoder Surface. Do not release/recreate the VirtualDisplay:
+        // on Android 14 the MediaProjection token is single-use for createVirtualDisplay().
+        releaseEncoder(keepDisplay = true)
+        try {
+            val c = createEncoder(tw, th)
+            codec = c
+            curKey = key
+            val s = c.createInputSurface()
+            surface = s
+            c.start()
+
+            val vd = display
+            if (vd == null) {
+                display = p.createVirtualDisplay(
+                    "vitRemote", tw, th, resources.displayMetrics.densityDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, s, null, h
+                )
+            } else {
+                vd.resize(tw, th, resources.displayMetrics.densityDpi)
+                vd.setSurface(s)
+            }
+            if (display == null) throw IllegalStateException("VirtualDisplay creation returned null")
+        } catch (e: Exception) {
             codecErrors++
             lastCodecError = e.message ?: e.toString()
-            RemoteService.instance?.notifyAll("err", "Video encoder error: ${lastCodecError}")
+            releaseEncoder(keepDisplay = true)
+            RemoteService.instance?.notifyAll("err", "Screen capture startup error: ${lastCodecError}")
             return
         }
-        codec = c
-        curKey = key
-        val s = c.createInputSurface()
-        surface = s
-        c.start()
-        display = p.createVirtualDisplay(
-            "vitRemote", tw, th, resources.displayMetrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, s, null, h
-        )
     }
 
     private fun atCriticalBattery(): Boolean {
