@@ -286,7 +286,7 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
         if (data.size < 8) return
         val width = ((data[1].toInt() and 255) shl 8) or (data[2].toInt() and 255)
         val height = ((data[3].toInt() and 255) shl 8) or (data[4].toInt() and 255)
-        val streamFps = ((data[5].toInt() and 255) shl 8) or (data[6].toInt() and 255)
+        val incomingFps = ((data[5].toInt() and 255) shl 8) or (data[6].toInt() and 255)
         val annex = data.copyOfRange(7, data.size)
         val nals = splitNals(annex)
         val sps = nals.firstOrNull { it.isNotEmpty() && (it[0].toInt() and 31) == 7 } ?: return
@@ -295,7 +295,7 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
             decoder?.stop(); decoder?.release()
             val target = surface ?: return
             sourceWidth = width; sourceHeight = height
-            streamFps = streamFps.coerceIn(5, 60)
+            streamFps = incomingFps.coerceIn(5, 60)
             remoteImage.visibility = View.GONE; surfaceView.visibility = View.VISIBLE
             val codec = createPreferredAvcDecoder()
             fun makeFormat(lowLatency: Boolean) = MediaFormat.createVideoFormat("video/avc", width, height).apply {
@@ -317,7 +317,7 @@ class NativeRemoteViewerActivity : Activity(), SurfaceHolder.Callback {
             slowWindows = 0; healthyWindows = 0
             lastStatsMs = android.os.SystemClock.elapsedRealtime()
             videoReady = true
-            setStatus("1/4 ✓ الجهاز متصل\n2/4 ✓ قناة البث جاهزة\n3/4 ✓ مشاركة الشاشة مفعّلة\n4/4 ✓ بث مباشر · ${width}×${height} · ${streamFps.coerceIn(1,60)} إطار/ث")
+            setStatus("1/4 ✓ الجهاز متصل\n2/4 ✓ قناة البث جاهزة\n3/4 ✓ مشاركة الشاشة مفعّلة\n4/4 ✓ بث مباشر · ${width}×${height} · ${incomingFps.coerceIn(1,60)} إطار/ث")
         } catch (e: Exception) { setStatus("تعذر تشغيل مفكك الفيديو: ${e.message}") }
     }
 
